@@ -3,6 +3,8 @@ require_relative 'errors'
 
 module RubyVault
   class FileBlocks
+    FILE_BLOCKS_START = VaultFile::SECTION_BOUNDARIES[:file_blocks][:start]
+
     attr_reader :files
 
     def inspect
@@ -42,10 +44,20 @@ module RubyVault
       @files.any?(&:changes_pending?)
     end
 
+    # Each block becomes part of the vault only once the committed length is moved past it:
+    #   1. write the block, 2. sync, 3. write the new committed length, 4. sync.
+    # If the process dies before step 3, the block is just an uncommitted tail that the
+    # next save throws away - the vault itself is never in a broken state.
     def commit_changes!
-      @files.each do |file|
-        file.commit_changes!
+      discard_uncommitted_tail
+
+      @files.select(&:changes_pending?).each do |block|
+        block.commit_changes!
+        @vault_file.sync
+        write_committed_length(block.offset + block.size)
       end
+
+      write_committed_length(@committed_length) if @vault_file.size < FILE_BLOCKS_START
 
       true
     end
@@ -53,23 +65,46 @@ module RubyVault
     private
 
     def read_files
-      pos = 0
-      end_pos = @vault_file.size - VaultFile::SECTION_BOUNDARIES[:file_blocks][:start]
+      @committed_length = read_committed_length
+      available = [@vault_file.size - FILE_BLOCKS_START, 0].max
 
-      while pos < end_pos
+      if @committed_length > available
+        raise TruncatedBlock, "Vault is missing #{@committed_length - available} bytes of committed data"
+      end
+
+      pos = 0
+
+      while pos < @committed_length
         block = FileBlock.new(
           vault_file: @vault_file,
           rsa_pem: @rsa_pem,
           offset: pos
         )
 
-        raise TruncatedBlock if pos + block.size > end_pos
+        raise TruncatedBlock if pos + block.size > @committed_length
 
         @files << block
         pos += block.size
       end
 
       @pointer = pos
+    end
+
+    def read_committed_length
+      return 0 if @vault_file.size < FILE_BLOCKS_START # new vault, marker not written yet
+
+      @vault_file.read_uint64_t_from_section(:committed_length)
+    end
+
+    def write_committed_length(length)
+      @vault_file.write_uint64_t_to_section(:committed_length, length)
+      @vault_file.sync
+      @committed_length = length
+    end
+
+    def discard_uncommitted_tail
+      committed_end = FILE_BLOCKS_START + @committed_length
+      @vault_file.truncate(committed_end) if @vault_file.size > committed_end
     end
   end
 end

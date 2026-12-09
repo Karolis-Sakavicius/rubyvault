@@ -9,7 +9,8 @@ module RubyVault
       flags: {start: 5, end: 5},
       metadata_key: {start: 6, end: 517},
       metadata_length: {start: 518, end: 519},
-      metadata: {start: 520, end: 2047},
+      metadata: {start: 520, end: 2039},
+      committed_length: {start: 2040, end: 2047},
       file_blocks: {start: 2048}
     }.freeze
 
@@ -68,6 +69,16 @@ module RubyVault
 
     def flush
       @file.flush
+    end
+
+    def sync
+      @file.flush
+      @file.fsync
+    end
+
+    def truncate(size)
+      @file.flush
+      @file.truncate(size)
     end
 
     # Restricts reads/writes/moves to one section for the duration of the block.

@@ -13,6 +13,8 @@ require_relative 'errors'
 
 module RubyVault
   class Metadata
+    # Metadata section is bytes 520-2039; the rows are followed by a 32-byte HMAC tag.
+    MAX_ROWS_SIZE = 2040 - 520 - 32 # 1488
     OAEP_OPTIONS = {
       "rsa_padding_mode" => "oaep",
       "rsa_oaep_md"      => "sha256",
@@ -129,7 +131,7 @@ module RubyVault
     def commit_changes!
       return unless changes_pending?
 
-      if @metadata.sum { |meta| 3 + meta[:key].to_s.bytesize + meta[:value].to_s.bytesize } > 1496
+      if @metadata.sum { |meta| 3 + meta[:key].to_s.bytesize + meta[:value].to_s.bytesize } > MAX_ROWS_SIZE
         raise MetadataFull
       end
 
