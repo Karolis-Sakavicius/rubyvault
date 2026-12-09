@@ -4,7 +4,6 @@ require_relative './metadata.rb'
 require_relative './flags.rb'
 require_relative './file_blocks.rb'
 require_relative './errors/unsupported_version.rb'
-require 'pry'
 
 class Archive
   RUBYVAULT_VERSION = 3

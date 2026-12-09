@@ -12,7 +12,6 @@
 require_relative 'errors/no_private_key.rb'
 require_relative 'errors/metadata_full.rb'
 require_relative 'errors/integrity_error.rb'
-require 'pry'
 
 class Metadata
   OAEP_OPTIONS = {

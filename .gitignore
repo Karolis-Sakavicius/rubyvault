@@ -1,0 +1,10 @@
+# Build output
+/pkg/
+*.gem
+/.bundle/
+
+# Keys and vaults must never be committed or packaged
+*.pem
+*.key
+*.rvault
+*.enc

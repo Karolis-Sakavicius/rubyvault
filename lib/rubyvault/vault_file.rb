@@ -2,7 +2,6 @@ require_relative 'errors/out_of_bounds_write_error.rb'
 require_relative 'errors/out_of_bounds_read_error.rb'
 require_relative 'errors/out_of_bounds_move_error.rb'
 require_relative 'errors/signature_mismatch_error.rb'
-require 'pry'
 
 class VaultFile
   SECTION_BOUNDARIES = {
