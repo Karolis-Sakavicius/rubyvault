@@ -1,2 +1,0 @@
-class TruncatedBlock < StandardError
-end

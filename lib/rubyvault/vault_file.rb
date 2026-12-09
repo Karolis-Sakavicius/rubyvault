@@ -1,185 +1,184 @@
-require_relative 'errors/out_of_bounds_write_error.rb'
-require_relative 'errors/out_of_bounds_read_error.rb'
-require_relative 'errors/out_of_bounds_move_error.rb'
-require_relative 'errors/signature_mismatch_error.rb'
+require_relative 'errors'
 
-class VaultFile
-  SECTION_BOUNDARIES = {
-    header: {start: 0, end: 2047},
-    signature: {start: 0, end: 3},
-    version: {start: 4, end: 4},
-    flags: {start: 5, end: 5},
-    metadata_key: {start: 6, end: 517},
-    metadata_length: {start: 518, end: 519},
-    metadata: {start: 520, end: 2047},
-    file_blocks: {start: 2048}
-  }.freeze
+module RubyVault
+  class VaultFile
+    SECTION_BOUNDARIES = {
+      header: {start: 0, end: 2047},
+      signature: {start: 0, end: 3},
+      version: {start: 4, end: 4},
+      flags: {start: 5, end: 5},
+      metadata_key: {start: 6, end: 517},
+      metadata_length: {start: 518, end: 519},
+      metadata: {start: 520, end: 2047},
+      file_blocks: {start: 2048}
+    }.freeze
 
-  TYPES = {
-    uint8_t: {directive: 'C', length: 1},
-    uint16_t: {directive: 'S<', length: 2},
-    uint32_t: {directive: 'L<', length: 4},
-    uint64_t: {directive: 'Q<', length: 8}
-  }.freeze
+    TYPES = {
+      uint8_t: {directive: 'C', length: 1},
+      uint16_t: {directive: 'S<', length: 2},
+      uint32_t: {directive: 'L<', length: 4},
+      uint64_t: {directive: 'Q<', length: 8}
+    }.freeze
 
-  TYPES.each do |type|
-    define_method "read_#{type.first}" do
-      read(type.last[:length]).unpack(type.last[:directive]).first
+    TYPES.each do |type|
+      define_method "read_#{type.first}" do
+        read(type.last[:length]).unpack(type.last[:directive]).first
+      end
     end
-  end
 
-  TYPES.each do |type|
-    define_method "write_#{type.first}" do |data|
-      self << [data].pack(type.last[:directive])
+    TYPES.each do |type|
+      define_method "write_#{type.first}" do |data|
+        self << [data].pack(type.last[:directive])
+      end
     end
-  end
 
-  TYPES.each do |type|
-    define_method "read_#{type.first}_from_section" do |section, position: 0|
+    TYPES.each do |type|
+      define_method "read_#{type.first}_from_section" do |section, position: 0|
+        data = nil
+
+        lock_into(section) do
+          move_to position
+          data = send("read_#{type.first}")
+        end
+
+        data
+      end
+    end
+
+    TYPES.each do |type|
+      define_method "write_#{type.first}_to_section" do |section, data, position: 0|
+        lock_into(section) do
+          move_to position
+          self << [data].pack(type.last[:directive])
+        end
+      end
+    end
+
+    def initialize(filepath)
+      if File.exist? filepath
+        @file = File.open(filepath, "rb+")
+
+        verify_signature!
+      else
+        @file = File.open(filepath, "wb+")
+      end
+
+      @current_section = nil
+    end
+
+    def flush
+      @file.flush
+    end
+
+    # Restricts reads/writes/moves to one section for the duration of the block.
+    # Returns the block's value. The previous section is restored even if the block
+    # raises, so an error can't leave the file "unlocked" or locked to the wrong section.
+    def lock_into(section)
+      previous_section = @current_section
+      @current_section = section
+      @file.pos = SECTION_BOUNDARIES[section][:start]
+
+      yield
+    ensure
+      @current_section = previous_section
+    end
+
+    def read_from(section, bytes, position: 0)
       data = nil
 
       lock_into(section) do
         move_to position
-        data = send("read_#{type.first}")
+        data = read(bytes)
       end
 
       data
     end
-  end
 
-  TYPES.each do |type|
-    define_method "write_#{type.first}_to_section" do |section, data, position: 0|
+    def write_to(section, data, position: 0)
       lock_into(section) do
         move_to position
-        self << [data].pack(type.last[:directive])
+        self << data
       end
     end
-  end
 
-  def initialize(filepath)
-    if File.exist? filepath
-      @file = File.open(filepath, "rb+")
+    def read(bytes)
+      raise OutOfBoundsReadError.new(requested_read_length: bytes) unless @current_section
 
-      verify_signature!
-    else
-      @file = File.open(filepath, "wb+")
+      if @file.pos - 1 + bytes > end_boundary
+        raise OutOfBoundsReadError.new(
+          current_section: @current_section,
+          current_location: @file.pos,
+          requested_read_length: bytes,
+          section_start_boundary: start_boundary,
+          section_end_boundary: end_boundary
+        )
+      end
+
+      @file.read(bytes)
     end
 
-    @current_section = nil
-  end
+    def <<(data)
+      raise OutOfBoundsWriteError.new(data: data) unless @current_section
 
-  def flush
-    @file.flush
-  end
-
-  # Restricts reads/writes/moves to one section for the duration of the block.
-  # Returns the block's value. The previous section is restored even if the block
-  # raises, so an error can't leave the file "unlocked" or locked to the wrong section.
-  def lock_into(section)
-    previous_section = @current_section
-    @current_section = section
-    @file.pos = SECTION_BOUNDARIES[section][:start]
-
-    yield
-  ensure
-    @current_section = previous_section
-  end
-
-  def read_from(section, bytes, position: 0)
-    data = nil
-
-    lock_into(section) do
-      move_to position
-      data = read(bytes)
+      ensure_integrity!(data)
+      @file << data
     end
 
-    data
-  end
+    def move_to(relative_location)
+      raise OutOfBoundsMoveError.new(requested_move_location: relative_location) unless @current_section
 
-  def write_to(section, data, position: 0)
-    lock_into(section) do
-      move_to position
-      self << data
-    end
-  end
+      absolute_location = start_boundary + relative_location
 
-  def read(bytes)
-    raise OutOfBoundsReadError.new(requested_read_length: bytes) unless @current_section
+      if absolute_location < start_boundary || absolute_location > end_boundary
+        raise OutOfBoundsMoveError.new(
+          requested_move_location: relative_location,
+          current_section: @current_section.to_s,
+          section_start_boundary: start_boundary,
+          section_end_boundary: end_boundary
+        )
+      end
 
-    if @file.pos - 1 + bytes > end_boundary
-      raise OutOfBoundsReadError.new(
-        current_section: @current_section,
-        current_location: @file.pos,
-        requested_read_length: bytes,
-        section_start_boundary: start_boundary,
-        section_end_boundary: end_boundary
-      )
+      @file.pos = absolute_location
     end
 
-    @file.read(bytes)
-  end
-
-  def <<(data)
-    raise OutOfBoundsWriteError.new(data: data) unless @current_section
-
-    ensure_integrity!(data)
-    @file << data
-  end
-
-  def move_to(relative_location)
-    raise OutOfBoundsMoveError.new(requested_move_location: relative_location) unless @current_section
-
-    absolute_location = start_boundary + relative_location
-
-    if absolute_location < start_boundary || absolute_location > end_boundary
-      raise OutOfBoundsMoveError.new(
-        requested_move_location: relative_location,
-        current_section: @current_section.to_s,
-        section_start_boundary: start_boundary,
-        section_end_boundary: end_boundary
-      )
+    def size
+      @file.size
     end
 
-    @file.pos = absolute_location
-  end
-
-  def size
-    @file.size
-  end
-
-  def close
-    @file.close
-  end
-
-  def empty?
-    size == 0
-  end
-
-  private
-
-  def verify_signature!
-    raise SignatureMismatchError unless read_from(:signature, 4).unpack('C*') == [10, 68, 123, 34]
-  end
-
-  def ensure_integrity!(data)
-    current_position = @file.pos
-
-    if current_position - 1 + data.size > end_boundary
-      raise OutOfBoundsWriteError.new(
-        current_section: @current_section,
-        current_location: current_position,
-        data: data,
-        section_start_boundary: start_boundary,
-        section_end_boundary: end_boundary
-      )
+    def close
+      @file.close
     end
-  end
 
-  def start_boundary
-    SECTION_BOUNDARIES[@current_section][:start]
-  end
+    def empty?
+      size == 0
+    end
 
-  def end_boundary
-    SECTION_BOUNDARIES[@current_section][:end] || Float::INFINITY
+    private
+
+    def verify_signature!
+      raise SignatureMismatchError unless read_from(:signature, 4).unpack('C*') == [10, 68, 123, 34]
+    end
+
+    def ensure_integrity!(data)
+      current_position = @file.pos
+
+      if current_position - 1 + data.size > end_boundary
+        raise OutOfBoundsWriteError.new(
+          current_section: @current_section,
+          current_location: current_position,
+          data: data,
+          section_start_boundary: start_boundary,
+          section_end_boundary: end_boundary
+        )
+      end
+    end
+
+    def start_boundary
+      SECTION_BOUNDARIES[@current_section][:start]
+    end
+
+    def end_boundary
+      SECTION_BOUNDARIES[@current_section][:end] || Float::INFINITY
+    end
   end
 end

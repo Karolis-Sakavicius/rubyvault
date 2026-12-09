@@ -1,2 +1,0 @@
-class UnsupportedVersion < StandardError
-end

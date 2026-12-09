@@ -1,2 +1,0 @@
-class NoPrivateKey < StandardError
-end
