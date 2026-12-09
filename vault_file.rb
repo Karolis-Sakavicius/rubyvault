@@ -18,9 +18,9 @@ class VaultFile
 
   TYPES = {
     uint8_t: {directive: 'C', length: 1},
-    uint16_t: {directive: 'S', length: 2},
-    uint32_t: {directive: 'L', length: 4},
-    uint64_t: {directive: 'Q', length: 8}
+    uint16_t: {directive: 'S<', length: 2},
+    uint32_t: {directive: 'L<', length: 4},
+    uint64_t: {directive: 'Q<', length: 8}
   }.freeze
 
   TYPES.each do |type|
@@ -73,11 +73,17 @@ class VaultFile
     @file.flush
   end
 
+  # Restricts reads/writes/moves to one section for the duration of the block.
+  # Returns the block's value. The previous section is restored even if the block
+  # raises, so an error can't leave the file "unlocked" or locked to the wrong section.
   def lock_into(section)
+    previous_section = @current_section
     @current_section = section
     @file.pos = SECTION_BOUNDARIES[section][:start]
+
     yield
-    @current_section = nil
+  ensure
+    @current_section = previous_section
   end
 
   def read_from(section, bytes, position: 0)
