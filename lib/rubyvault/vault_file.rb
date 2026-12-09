@@ -55,15 +55,15 @@ module RubyVault
     end
 
     def initialize(filepath)
-      if File.exist? filepath
-        @file = File.open(filepath, "rb+")
-
-        verify_signature!
-      else
-        @file = File.open(filepath, "wb+")
-      end
-
       @current_section = nil
+
+      @file = File.open(filepath, File::RDWR | File::CREAT, binmode: true)
+      @file.flock(File::LOCK_EX)
+
+      verify_signature! unless empty?
+    rescue
+      @file&.close # also releases the lock
+      raise
     end
 
     def flush
