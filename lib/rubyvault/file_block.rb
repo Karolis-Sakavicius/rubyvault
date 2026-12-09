@@ -59,11 +59,21 @@ module RubyVault
     end
 
     def name
+      return '[DAMAGED]' if damaged?
+
       @name || '[ENCRYPTED]'
     end
 
+    def damaged?
+      !@damage.nil?
+    end
+
+    attr_reader :damage
+
+    # Contents are authenticated separately from the name, so a block whose name area is damaged
+    # may still extract fine; if the contents are damaged too, this raises IntegrityError.
     def extract(io)
-      raise "Block not committed yet." if @dirty
+      raise NotCommitted, "File block at offset #{@offset} has not been saved yet" if @dirty
       raise NoPrivateKey unless @rsa_pem.private?
       raise IntegrityError, "Contents tag missing at offset #{@offset}" unless @contents_tag&.bytesize == TAG_SIZE
 
@@ -98,7 +108,7 @@ module RubyVault
 
     # Default inspect would print @keys (raw name/content keys) and the decrypted name.
     def inspect
-      "#<FileBlock offset=#{@offset} size=#{@content_length} mtime=#{@mtime}#{' dirty' if @dirty}>"
+      "#<FileBlock offset=#{@offset} size=#{@content_length} mtime=#{@mtime}#{' dirty' if @dirty}#{' damaged' if damaged?}>"
     end
 
     def commit_changes!
@@ -190,10 +200,12 @@ module RubyVault
     def keys
       @keys ||= begin
         k = @rsa_pem.decrypt(@key_enc, OAEP_OPTIONS)
-        raise IntegrityError unless k.bytesize == 32
+        raise IntegrityError, "File key at offset #{@offset} has the wrong length" unless k.bytesize == 32
 
         derive_keys(k)
       end
+    rescue OpenSSL::PKey::PKeyError
+      raise IntegrityError, "File key at offset #{@offset} cannot be decrypted with this private key"
     end
 
     # K -> name key + content key. The info labels are part of the file format.
@@ -219,7 +231,18 @@ module RubyVault
       @name_tag = @vault_file.read_from(:file_blocks, 16, position: @offset + 812)
       @contents_tag = @vault_file.read_from(:file_blocks, 16, position: @offset + 828 + @content_length)
 
-      decrypt_name if @rsa_pem.private?
+      decrypt_name_or_mark_damaged if @rsa_pem.private?
+    end
+
+    # Only cryptographic damage is tolerated here. Structural damage (missing signature, a length
+    # running past the committed data) still stops the vault from opening, because the position
+    # of every following block depends on this block's length field.
+    def decrypt_name_or_mark_damaged
+      @damage = nil
+      decrypt_name
+    rescue IntegrityError => e
+      @damage = e
+      @name = nil
     end
   end
 end

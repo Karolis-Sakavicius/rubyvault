@@ -11,6 +11,9 @@ module RubyVault
   class TruncatedBlock < Error
   end
 
+  class NotCommitted < Error
+  end
+
   class UnsupportedVersion < Error
   end
 
