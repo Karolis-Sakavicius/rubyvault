@@ -105,8 +105,6 @@ module RubyVault
       return unless changes_pending?
 
       name = @name.b
-      raise ArgumentError, "File name is #{name.bytesize} bytes, max #{NAME_SIZE}" if name.bytesize > NAME_SIZE
-      raise ArgumentError, "File name must not contain NUL bytes" if name.include?("\0")
       raise IOError, "#{@filename} changed size since it was added" unless File.size(@filename) == @content_length
 
       k = OpenSSL::Random.random_bytes(32)
@@ -157,9 +155,20 @@ module RubyVault
     private
 
     def initialize_object
+      raise ArgumentError, "#{@filename} is not a regular file" unless File.file?(@filename)
+
       @content_length = File.size(@filename)
-      @mtime = (@mtime || File.mtime(@filename)).to_i # accepts Time or Integer
+      @mtime = (@mtime || File.mtime(@filename)).to_i
       @name ||= File.basename(@filename)
+
+      validate_name!
+    end
+
+    def validate_name!
+      raise ArgumentError, "File name must not be empty" if @name.empty?
+      raise ArgumentError, "File name must be valid UTF-8" unless @name.dup.force_encoding("UTF-8").valid_encoding?
+      raise ArgumentError, "File name must not contain NUL bytes" if @name.include?("\0")
+      raise ArgumentError, "File name is #{@name.bytesize} bytes, max #{NAME_SIZE}" if @name.bytesize > NAME_SIZE
     end
 
     def decrypt_name
