@@ -45,8 +45,8 @@ module RubyVault
       end
     end
 
-    def add_file(filepath)
-      @file_blocks.add(filepath)
+    def add_file(filepath, name: nil, mtime: nil)
+      @file_blocks.add(filepath, name: name, mtime: mtime)
     end
 
     def files

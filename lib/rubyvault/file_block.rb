@@ -35,16 +35,19 @@ module RubyVault
       "rsa_mgf1_md"      => "sha256"
     }.freeze
 
-    def self.build(vault_file:, rsa_pem:, offset:, filename:)
-      new(vault_file: vault_file, rsa_pem: rsa_pem, offset: offset, dirty: true, filename: filename)
+    # name: / mtime: override the stored name and modification time (default: taken from the file).
+    def self.build(vault_file:, rsa_pem:, offset:, filename:, name: nil, mtime: nil)
+      new(vault_file: vault_file, rsa_pem: rsa_pem, offset: offset, dirty: true, filename: filename, name: name, mtime: mtime)
     end
 
-    def initialize(vault_file:, rsa_pem:, offset:, dirty: false, filename: nil)
+    def initialize(vault_file:, rsa_pem:, offset:, dirty: false, filename: nil, name: nil, mtime: nil)
       @vault_file = vault_file
       @rsa_pem = rsa_pem
       @offset = offset
       @dirty = dirty
       @filename = filename
+      @name = name&.to_s
+      @mtime = mtime
 
       dirty ? initialize_object : read_file
     end
@@ -155,8 +158,8 @@ module RubyVault
 
     def initialize_object
       @content_length = File.size(@filename)
-      @mtime = File.mtime(@filename).to_i
-      @name = File.basename(@filename)
+      @mtime = (@mtime || File.mtime(@filename)).to_i # accepts Time or Integer
+      @name ||= File.basename(@filename)
     end
 
     def decrypt_name

@@ -17,8 +17,15 @@ module RubyVault
       read_files
     end
 
-    def add(filename)
-      new_block = FileBlock.build(vault_file: @vault_file, rsa_pem: @rsa_pem, offset: @pointer, filename: filename)
+    def add(filename, name: nil, mtime: nil)
+      new_block = FileBlock.build(
+        vault_file: @vault_file,
+        rsa_pem: @rsa_pem,
+        offset: @pointer,
+        filename: filename,
+        name: name,
+        mtime: mtime
+      )
       @files << new_block
       @pointer += new_block.size
 
