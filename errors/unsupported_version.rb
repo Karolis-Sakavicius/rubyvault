@@ -1,0 +1,2 @@
+class UnsupportedVersion < StandardError
+end

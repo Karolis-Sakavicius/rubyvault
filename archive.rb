@@ -1,61 +1,20 @@
-# Local file descriptor:
-#
-# 0-15 (16 bytes): descriptor signature (10 F4 E8 0C 18 72 A3 5D 30 66 CB E3 62 A5 CF 31)
-# 16-527 (512 bytes): AES-256 file key (encrypted with RSA pub)
-# 528-535 (8 bytes): size of encrypted data
-# 536-543 (8 bytes): mtime (Unix)
-# 544-559 (16 bytes): data IV
-# 560-563 (4 bytes): CRC-32 of encrypted data
-#
-# 564 bytes in total
-
-# Header:
-#
-# 0-3 (4 bytes): vault file signature
-# 4 (1 byte): vault version
-# 5 (1 byte): flags
-# 6-517 (512 bytes): AES-256 meta key (encrypted with RSA pub)
-# 518-533 (16 bytes): meta IV
-# 534-1,721 (1,188 bytes): metadata table
-# 1,722-3,380,921 (3,379,200 bytes): file allocation table
-# 3,380,922-n: data
-
-# Metadata table
-#
-# 0 (1 byte): key length
-# 1 (1 byte): value length
-# 2 (1 byte): is row encrypted
-# 3-34 (32 bytes): key
-# 35-98 (64 bytes): value
-#
-# 12 rows allowed, 1,188 bytes
-
-# Allocation table:
-#
-# 0-7 (8 bytes): pointer to local file descriptor
-# 8-519 (512 bytes): AES-256 file key (encrypted with RSA pub)
-# 520-535 (16 bytes): filename IV
-# 536-551 (16 bytes): data IV
-# 552-559 (8 bytes): size of encrypted data
-# 560-567 (8 bytes): mtime (Unix)
-# 568 (1 byte): filename length
-# 569-824 (256 bytes): filename
-#
-# 825 bytes per row
-
 require 'openssl'
 require_relative './vault_file.rb'
 require_relative './metadata.rb'
 require_relative './flags.rb'
-require_relative './allocation_table.rb'
+require_relative './file_blocks.rb'
+require_relative './errors/unsupported_version.rb'
 require 'pry'
 
 class Archive
-  RUBYVAULT_VERSION = 2
+  RUBYVAULT_VERSION = 3
 
   attr_reader :version, :metadata, :flags
 
   def initialize(filepath, rsa_pem:, **flags)
+    raise NoPrivateKey, "New vault creation requires private key." if !File.exist?(filepath) && !rsa_pem.private?
+    raise ArgumentError, "RSA key must be 4096 bits" unless rsa_pem.n.num_bits == 4096
+
     @rsa_pem = rsa_pem
     @vault_file = VaultFile.new(filepath)
 
@@ -63,25 +22,35 @@ class Archive
       @version = RUBYVAULT_VERSION
     else
       @version = @vault_file.read_uint8_t_from_section(:version)
+
+      raise UnsupportedVersion, "Vault version #{@version}, expected #{RUBYVAULT_VERSION}" unless @version == RUBYVAULT_VERSION
     end
 
-    @flags = Flags.new(@vault_file)
+    @flags = Flags.new(@vault_file, flags)
     @metadata = Metadata.new(@rsa_pem, @vault_file)
-    @allocation_table = AllocationTable.new(@rsa_pem, @vault_file)
+    @file_blocks = FileBlocks.new(@vault_file, @rsa_pem)
+  rescue
+    @vault_file&.close
+    raise
   end
 
   def self.open(filepath, rsa_pem:)
-    new(filepath, rsa_pem: rsa_pem)
+    archive = new(filepath, rsa_pem: rsa_pem)
+    return archive unless block_given?
+
+    begin
+      yield archive
+    ensure
+      archive.close
+    end
   end
 
   def add_file(filepath)
-    file = File.open(filepath, 'rb')
-
-    @allocation_table.add_file(file)
+    @file_blocks.add(filepath)
   end
 
   def files
-    @allocation_table.files
+    @file_blocks.files
   end
 
   def save!
@@ -90,13 +59,17 @@ class Archive
 
     @flags.commit_changes!
     @metadata.commit_changes!
-    @allocation_table.commit_changes!
+    @file_blocks.commit_changes!
+
+    @vault_file.flush
+  end
+
+  def close
+    @vault_file.close
+  end
+
+  # Default inspect would print every key and decrypted name held by the child objects.
+  def inspect
+    "#<Archive v#{@version} files=#{files.size}>"
   end
 end
-
-pem_file = File.open('rsa.pub')
-rsa_pem = OpenSSL::PKey::RSA.new(pem_file)
-
-archive = Archive.open('enc.rvault', rsa_pem: rsa_pem)
-# archive.save!
-binding.pry

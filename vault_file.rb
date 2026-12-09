@@ -1,14 +1,3 @@
-# Header:
-#
-# 0-3 (4 bytes): vault file signature
-# 4 (1 byte): vault version
-# 5 (1 byte): flags
-# 6-517 (512 bytes): AES-256 meta key (encrypted with RSA pub)
-# 518-533 (16 bytes): meta IV
-# 534-1,721 (1,188 bytes): metadata table
-# 1,722-3,380,921 (3,379,200 bytes): file allocation table
-# 3,380,922-n: data
-
 require_relative 'errors/out_of_bounds_write_error.rb'
 require_relative 'errors/out_of_bounds_read_error.rb'
 require_relative 'errors/out_of_bounds_move_error.rb'
@@ -17,12 +6,14 @@ require 'pry'
 
 class VaultFile
   SECTION_BOUNDARIES = {
+    header: {start: 0, end: 2047},
     signature: {start: 0, end: 3},
     version: {start: 4, end: 4},
     flags: {start: 5, end: 5},
-    metadata: {start: 6, end: 1721},
-    allocation_table: {start: 1722, end: 3_380_921},
-    data: {start: 3_380_922}
+    metadata_key: {start: 6, end: 517},
+    metadata_length: {start: 518, end: 519},
+    metadata: {start: 520, end: 2047},
+    file_blocks: {start: 2048}
   }.freeze
 
   TYPES = {
@@ -67,7 +58,7 @@ class VaultFile
   end
 
   def initialize(filepath)
-    if File.exists? filepath
+    if File.exist? filepath
       @file = File.open(filepath, "rb+")
 
       verify_signature!
@@ -76,6 +67,10 @@ class VaultFile
     end
 
     @current_section = nil
+  end
+
+  def flush
+    @file.flush
   end
 
   def lock_into(section)
