@@ -121,6 +121,23 @@ end
 
 With only the public key, names and encrypted metadata show as `"[ENCRYPTED]"`, and extracting raises `NoPrivateKey`.
 
+### Extracting everything
+
+`extract_all(dir)` runs `extract_to` for every saved file. A damaged file is **skipped** and the rest are still extracted. Filesystem errors (disk full, no permission) stop it, because they would fail for every file anyway.
+
+```ruby
+RubyVault::Archive.open("photos.rvault", rsa_pem: private_key) do |vault|
+  report = vault.extract_all("restored/") { |file, path_or_error| puts "#{file.name} -> #{path_or_error}" } # block is optional
+
+  report.ok?      # => false
+  report.summary  # => "Extracted 213 files, 1 damaged and skipped (offsets 7688)"
+  report.written  # => [[file, "restored/IMG_0001.jpg"], ...]
+  report.failed   # => [[file, #<RubyVault::IntegrityError: Contents at offset 7688 failed authentication>]]
+end
+```
+
+A block whose name is damaged but whose contents are intact counts as written, as `damaged-block-<offset>`.
+
 ### Damaged blocks
 
 If a file's key or name can't be decrypted, the block is marked as damaged instead of stopping the vault from opening. This can happen because the block was corrupted, or because it was added with a **different public key**.

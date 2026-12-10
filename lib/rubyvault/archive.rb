@@ -4,6 +4,7 @@ require_relative 'metadata'
 require_relative 'flags'
 require_relative 'file_blocks'
 require_relative 'verification_report'
+require_relative 'extraction_report'
 require_relative 'errors'
 
 module RubyVault
@@ -63,7 +64,6 @@ module RubyVault
     def verify
       raise NoPrivateKey, "Verifying requires the private key." unless @rsa_pem.private?
 
-      saved_files = files.reject(&:changes_pending?)
       damaged = []
 
       saved_files.each do |file|
@@ -83,6 +83,33 @@ module RubyVault
         damaged: damaged,
         uncommitted_bytes: @file_blocks.uncommitted_bytes
       )
+    end
+
+    # Extracts every saved file into an existing directory, using FileBlock#extract_to (temp file
+    # first, never overwrites, safe names, mtime restored, 0600).
+    # A damaged file is skipped and extraction continues; filesystem errors (disk full, no
+    # permission) stop it, since they would fail for every file.
+    # Yields each file with the path written or the error; returns an ExtractionReport.
+    # Requires the private key.
+    def extract_all(dir)
+      raise NoPrivateKey, "Extracting requires the private key." unless @rsa_pem.private?
+      raise ArgumentError, "#{dir} is not a directory" unless File.directory?(dir)
+
+      written = []
+      failed = []
+
+      saved_files.each do |file|
+        result = begin
+          file.extract_to(dir)
+        rescue IntegrityError, TruncatedBlock => e
+          e
+        end
+
+        (result.is_a?(Exception) ? failed : written) << [file, result]
+        yield file, result if block_given?
+      end
+
+      ExtractionReport.new(written: written, failed: failed)
     end
 
     # Like verify, but raises IntegrityError if any file is damaged. Returns the report otherwise.
@@ -106,6 +133,10 @@ module RubyVault
 
     def close
       @vault_file.close
+    end
+
+    private def saved_files
+      files.reject(&:changes_pending?)
     end
 
     # Default inspect would print every key and decrypted name held by the child objects.
