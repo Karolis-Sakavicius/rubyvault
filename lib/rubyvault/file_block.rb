@@ -29,6 +29,8 @@ module RubyVault
     TAG_SIZE = 16
     NAME_SIZE = 256
     CHUNK_SIZE = 1024 * 1024
+    MAX_FILENAME_BYTES = 255 # limit of common filesystems (ext4, NTFS, APFS)
+    MAX_EXTENSION_BYTES = 32 # longer "extensions" are treated as part of the name
     OAEP_OPTIONS = {
       "rsa_padding_mode" => "oaep",
       "rsa_oaep_md"      => "sha256",
@@ -102,6 +104,36 @@ module RubyVault
       raise IntegrityError, "Contents at offset #{@offset} failed authentication"
     end
 
+    # Extracts the file into an existing directory and returns the path it was written to.
+    #
+    # - Contents go to a temporary file first and are moved into place only after they were
+    #   fully authenticated, so a damaged block never leaves a partial file behind.
+    # - Existing files are never overwritten: "photo.jpg" becomes "photo (1).jpg", "photo (2).jpg"...
+    # - Names are untrusted (anyone with the public key can add a block), so only the last path
+    #   component is used - "../../x" is written as "x", inside dir.
+    # - Damaged blocks whose contents are intact are written as "damaged-block-<offset>".
+    # - The stored mtime is restored.
+    def extract_to(dir)
+      raise ArgumentError, "#{dir} is not a directory" unless File.directory?(dir)
+
+      temp_path = File.join(dir, ".rubyvault-#{OpenSSL::Random.random_bytes(8).unpack1('H*')}.tmp")
+
+      File.open(temp_path, File::WRONLY | File::CREAT | File::EXCL | File::BINARY) do |file|
+        extract(file)
+        file.flush
+        file.fsync
+      end
+
+      File.utime(Time.now, Time.at(@mtime), temp_path)
+
+      target = reserve_path(dir)
+      File.rename(temp_path, target)
+
+      target
+    ensure
+      File.delete(temp_path) if temp_path && File.exist?(temp_path)
+    end
+
     def changes_pending?
       @dirty
     end
@@ -172,6 +204,42 @@ module RubyVault
       @name ||= File.basename(@filename)
 
       validate_name!
+    end
+
+    # Last path component of the stored name, safe to create inside a directory.
+    def safe_filename
+      return "damaged-block-#{@offset}" if damaged?
+
+      name = File.basename(@name.scrub('_'))
+      return "file-#{@offset}" if name.empty? || %w[. .. /].include?(name)
+
+      name
+    end
+
+    # Claims the first free name ("name.ext", "name (1).ext", ...) by creating an empty file
+    # exclusively - so two extractions can't pick the same name - which the caller then replaces.
+    def reserve_path(dir)
+      name = safe_filename
+      extension = File.extname(name)
+      extension = '' if extension.bytesize > MAX_EXTENSION_BYTES
+      stem = name.delete_suffix(extension)
+
+      (0..).each do |n|
+        candidate = File.join(dir, fit_filename(stem, "#{" (#{n})" if n.positive?}#{extension}"))
+
+        begin
+          File.open(candidate, File::WRONLY | File::CREAT | File::EXCL) {}
+          return candidate
+        rescue Errno::EEXIST
+          next
+        end
+      end
+    end
+
+    # Shortens the stem (whole characters, never splitting UTF-8) until the name fits the filesystem.
+    def fit_filename(stem, ending)
+      stem = stem.chop while (stem + ending).bytesize > MAX_FILENAME_BYTES && !stem.empty?
+      stem + ending
     end
 
     def validate_name!
