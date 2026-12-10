@@ -65,6 +65,61 @@ class TestLocking < VaultTestCase
     assert_operator Time.now - started, :>=, 0.7
   end
 
+  def test_lock_timeout_gives_up_while_another_archive_holds_the_vault
+    create_vault
+    before = File.binread(@vault_path)
+
+    holding(@vault_path) do
+      started = monotonic_now
+      error = assert_raises(RubyVault::LockTimeout) { open_vault(PUBLIC_KEY, lock_timeout: 0.3) }
+      waited = monotonic_now - started
+
+      assert_match(/in use by another process/, error.message)
+      assert_operator waited, :>=, 0.3
+      assert_operator waited, :<, 1.5
+    end
+
+    assert_equal before, File.binread(@vault_path)
+  end
+
+  def test_lock_timeout_zero_gives_up_immediately
+    create_vault
+
+    holding(@vault_path) do
+      started = monotonic_now
+      assert_raises(RubyVault::LockTimeout) { open_vault(PUBLIC_KEY, lock_timeout: 0) }
+      assert_operator monotonic_now - started, :<, 0.2
+    end
+  end
+
+  def test_lock_timeout_succeeds_when_the_vault_is_released_in_time
+    create_vault
+    holder = RubyVault::Archive.open(@vault_path, rsa_pem: PUBLIC_KEY)
+    Thread.new { sleep 0.3; holder.close }
+
+    assert_equal [], open_vault(PUBLIC_KEY, lock_timeout: 5, &:files)
+  end
+
+  def test_timed_out_open_releases_its_file
+    create_vault
+    handles_before = open_handles
+
+    holding(@vault_path) do
+      3.times { assert_raises(RubyVault::LockTimeout) { open_vault(PUBLIC_KEY, lock_timeout: 0) } }
+    end
+
+    assert_equal handles_before, open_handles if handles_before
+    Timeout.timeout(5) { open_vault(PUBLIC_KEY) {} }
+  end
+
+  def test_invalid_lock_timeout
+    create_vault
+
+    [-1, '5', true].each do |invalid|
+      assert_raises(ArgumentError, invalid.inspect) { open_vault(PUBLIC_KEY, lock_timeout: invalid) }
+    end
+  end
+
   def test_failed_open_releases_the_lock_and_the_file
     File.binwrite(@vault_path, 'NOT A VAULT' * 300)
     handles_before = open_handles
@@ -77,6 +132,18 @@ class TestLocking < VaultTestCase
   end
 
   private
+
+  # Keeps the vault open (and locked) in this process while the block runs.
+  def holding(vault_path)
+    holder = RubyVault::Archive.open(vault_path, rsa_pem: PUBLIC_KEY)
+    yield
+  ensure
+    holder&.close
+  end
+
+  def monotonic_now
+    Process.clock_gettime(Process::CLOCK_MONOTONIC)
+  end
 
   # Runs the block for every input in its own process, all starting at the same moment.
   def run_concurrently

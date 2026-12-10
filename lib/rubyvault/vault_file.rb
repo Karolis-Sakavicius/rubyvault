@@ -55,11 +55,17 @@ module RubyVault
       end
     end
 
-    def initialize(filepath)
+    LOCK_POLL_INTERVAL = 0.05
+
+    def initialize(filepath, lock_timeout: nil)
+      unless lock_timeout.nil? || (lock_timeout.is_a?(Numeric) && lock_timeout >= 0)
+        raise ArgumentError, "lock_timeout must be nil or a number of seconds >= 0"
+      end
+
       @current_section = nil
 
       @file = File.open(filepath, File::RDWR | File::CREAT, binmode: true)
-      @file.flock(File::LOCK_EX)
+      lock!(lock_timeout)
 
       verify_signature! unless empty?
     rescue
@@ -158,6 +164,21 @@ module RubyVault
 
     def close
       @file.close
+    end
+
+    private def lock!(timeout)
+      return @file.flock(File::LOCK_EX) if timeout.nil?
+
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
+
+      # LOCK_NB returns false instead of waiting, so poll until the deadline.
+      until @file.flock(File::LOCK_EX | File::LOCK_NB)
+        if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+          raise LockTimeout, "Vault is in use by another process (waited #{timeout} s)"
+        end
+
+        sleep LOCK_POLL_INTERVAL
+      end
     end
 
     def empty?

@@ -11,12 +11,14 @@ module RubyVault
 
     attr_reader :version, :metadata, :flags
 
-    def initialize(filepath, rsa_pem:, **flags)
+    # lock_timeout: seconds to wait while another Archive has the vault open, then raise
+    # LockTimeout. nil (default) waits as long as it takes; 0 gives up immediately.
+    def initialize(filepath, rsa_pem:, lock_timeout: nil, **flags)
       raise NoPrivateKey, "New vault creation requires private key." if !File.exist?(filepath) && !rsa_pem.private?
       raise ArgumentError, "RSA key must be 4096 bits" unless rsa_pem.n.num_bits == 4096
 
       @rsa_pem = rsa_pem
-      @vault_file = VaultFile.new(filepath)
+      @vault_file = VaultFile.new(filepath, lock_timeout: lock_timeout)
 
       if @vault_file.empty?
         @version = FORMAT_VERSION
@@ -34,8 +36,8 @@ module RubyVault
       raise
     end
 
-    def self.open(filepath, rsa_pem:)
-      archive = new(filepath, rsa_pem: rsa_pem)
+    def self.open(filepath, rsa_pem:, lock_timeout: nil)
+      archive = new(filepath, rsa_pem: rsa_pem, lock_timeout: lock_timeout)
       return archive unless block_given?
 
       begin

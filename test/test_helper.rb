@@ -58,8 +58,8 @@ class VaultTestCase < Minitest::Test
     end
   end
 
-  def open_vault(key = PRIVATE_KEY, vault_path = @vault_path, &block)
-    RubyVault::Archive.open(vault_path, rsa_pem: key, &block)
+  def open_vault(key = PRIVATE_KEY, vault_path = @vault_path, lock_timeout: nil, &block)
+    RubyVault::Archive.open(vault_path, rsa_pem: key, lock_timeout: lock_timeout, &block)
   end
 
   def contents_of(file_block)
