@@ -14,9 +14,11 @@ Gem::Specification.new do |spec|
     RSA public key (RSA-OAEP + AES-256-GCM per file), and can be listed and extracted
     with the private key. Vault metadata is authenticated with HMAC-SHA256.
   DESC
+  spec.license = "MIT"
+  spec.homepage = "https://github.com/Karolis-Sakavicius/rubyvault"
   spec.required_ruby_version = ">= 3.0"
 
   # Only library code and docs are packaged - never keys or vault files.
-  spec.files = Dir["lib/**/*.rb", "README.md"]
+  spec.files = Dir["lib/**/*.rb", "README.md", "LICENSE"]
   spec.require_paths = ["lib"]
 end

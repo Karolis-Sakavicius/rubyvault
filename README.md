@@ -306,6 +306,10 @@ The test suite covers:
 * Recovering the rest of the vault after structural damage to a block.
 * Real flags.
 
+## License
+
+MIT - see [LICENSE](LICENSE).
+
 ## Contributing
 
 It's a hobby project, and is probably never going to be widely used. But if you're interested and your name is not Jia Tan, contributions are welcome - fork & create a pull request.
