@@ -133,7 +133,27 @@ file.damage                      # => #<RubyVault::IntegrityError: File name at 
 file.extract_to("restored/")     # may still work: contents are verified separately ("damaged-block-<offset>")
 ```
 
-Damage is only detectable with the private key. Damaged *contents* are only noticed when the file is extracted.
+Damage is only detectable with the private key. Damaged *contents* are only noticed when the file is extracted or verified.
+
+### Verifying
+
+`verify` checks the key, name and **contents** of every saved file, without writing anything. It needs the private key, and it reads and decrypts the whole vault, so it takes a while on big vaults. A damaged file doesn't stop the check.
+
+```ruby
+RubyVault::Archive.open("photos.rvault", rsa_pem: private_key) do |vault|
+  report = vault.verify { |file, error| puts "#{error ? 'DAMAGED' : 'ok'}  #{file.name}" } # block is optional
+
+  report.ok?                # => false
+  report.summary            # => "1 of 214 files damaged (offsets 7688)"
+  report.damaged            # => [[file, #<RubyVault::IntegrityError: Contents at offset 7688 failed authentication>]]
+  report.uncommitted_bytes  # => 0 - leftovers from an interrupted save, not damage
+
+  vault.verify!             # same, but raises IntegrityError (with the summary) if anything is damaged
+  vault.files.first.verify! # a single file
+end
+```
+
+The metadata needs no separate check: it's verified every time the vault is opened with the private key.
 
 ### Concurrent access and timeouts
 
@@ -299,7 +319,6 @@ The test suite covers:
 
 ## TODO
 
-* `verify!`: check all contents without extracting them.
 * A CLI (`rubyvault list|extract|add`).
 * Crash-safe metadata edits.
 * Store a public key fingerprint, so files added with the wrong key are refused instead of ending up damaged.

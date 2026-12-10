@@ -3,6 +3,7 @@ require_relative 'vault_file'
 require_relative 'metadata'
 require_relative 'flags'
 require_relative 'file_blocks'
+require_relative 'verification_report'
 require_relative 'errors'
 
 module RubyVault
@@ -53,6 +54,43 @@ module RubyVault
 
     def files
       @file_blocks.files
+    end
+
+    # Checks every saved file's key, name and contents. (The metadata was already checked when
+    # the vault was opened.) Damaged files don't stop the check - every file is checked.
+    # Yields each file with nil or the error found, e.g. for progress output.
+    # Returns a VerificationReport. Requires the private key.
+    def verify
+      raise NoPrivateKey, "Verifying requires the private key." unless @rsa_pem.private?
+
+      saved_files = files.reject(&:changes_pending?)
+      damaged = []
+
+      saved_files.each do |file|
+        error = begin
+          file.verify!
+          nil
+        rescue IntegrityError, TruncatedBlock => e
+          e
+        end
+
+        damaged << [file, error] if error
+        yield file, error if block_given?
+      end
+
+      VerificationReport.new(
+        files_checked: saved_files.size,
+        damaged: damaged,
+        uncommitted_bytes: @file_blocks.uncommitted_bytes
+      )
+    end
+
+    # Like verify, but raises IntegrityError if any file is damaged. Returns the report otherwise.
+    def verify!(&block)
+      report = verify(&block)
+      raise IntegrityError, report.summary unless report.ok?
+
+      report
     end
 
     def save!

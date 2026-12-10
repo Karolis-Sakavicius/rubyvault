@@ -105,6 +105,15 @@ module RubyVault
       raise IntegrityError, "Contents at offset #{@offset} failed authentication"
     end
 
+    def verify!
+      raise NotCommitted, "File block at offset #{@offset} has not been saved yet" if @dirty
+      raise NoPrivateKey unless @rsa_pem.private?
+      raise @damage if damaged?
+
+      extract(NullOutput.new)
+      true
+    end
+
     # Extracts the file into an existing directory and returns the path it was written to.
     #
     # - Contents go to a temporary file first and are moved into place only after they were
@@ -139,6 +148,14 @@ module RubyVault
     def changes_pending?
       @dirty
     end
+
+    # Swallows everything written to it, so verify! can run the decryption without keeping the output.
+    class NullOutput
+      def write(*data)
+        data.sum(&:bytesize)
+      end
+    end
+    private_constant :NullOutput
 
     # Default inspect would print @keys (raw name/content keys) and the decrypted name.
     def inspect

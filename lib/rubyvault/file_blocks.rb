@@ -45,6 +45,10 @@ module RubyVault
       @files.any?(&:changes_pending?)
     end
 
+    def uncommitted_bytes
+      [@vault_file.size - FILE_BLOCKS_START - @committed_length, 0].max
+    end
+
     # Each block becomes part of the vault only once the committed length is moved past it:
     #   1. write the block, 2. sync, 3. write the new committed length, 4. sync.
     # If the process dies before step 3, the block is just an uncommitted tail that the
