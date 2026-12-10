@@ -36,6 +36,25 @@ class TestArchive < VaultTestCase
     assert_raises(ArgumentError) { RubyVault::Archive.open(@vault_path, rsa_pem: small_key) }
   end
 
+  def test_wrong_private_key
+    create_vault
+    add_files(write_file('a.txt', 'a'))
+    before = File.binread(@vault_path)
+
+    error = assert_raises(RubyVault::WrongKey) { open_vault(OTHER_PRIVATE_KEY) }
+
+    assert_match(/does not belong to this vault/, error.message)
+    assert_equal before, File.binread(@vault_path), 'the vault must not be touched'
+    Timeout.timeout(5) { assert_equal ['a.txt'], open_vault { |archive| archive.files.map(&:name) } }
+  end
+
+  def test_damaged_vault_key_area
+    create_vault
+    flip_byte(@vault_path, 100) # inside the RSA-encrypted metadata key (bytes 6-517)
+
+    assert_raises(RubyVault::WrongKey) { open_vault }
+  end
+
   def test_rejects_other_format_versions
     File.binwrite(@vault_path, [10, 68, 123, 34, 2, 0].pack('C*').ljust(FILE_BLOCKS_START, "\0"))
 

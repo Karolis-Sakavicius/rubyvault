@@ -23,6 +23,12 @@ module RubyVault
   class NoPublicKey < Error
   end
 
+  class WrongKey < Error
+    def initialize(msg = "This private key does not belong to this vault (or the vault's key area is damaged).")
+      super
+    end
+  end
+
   class MetadataFull < Error
     def initialize
       super("Metadata contents surpass 1488 bytes limit.")

@@ -14,7 +14,8 @@ class VaultTestCase < Minitest::Test
   # 4096-bit keys take about a second each to generate, so the whole run shares them.
   PRIVATE_KEY = OpenSSL::PKey::RSA.generate(4096)
   PUBLIC_KEY = OpenSSL::PKey::RSA.new(PRIVATE_KEY.public_to_pem)
-  OTHER_PUBLIC_KEY = OpenSSL::PKey::RSA.new(OpenSSL::PKey::RSA.generate(4096).public_to_pem)
+  OTHER_PRIVATE_KEY = OpenSSL::PKey::RSA.generate(4096)
+  OTHER_PUBLIC_KEY = OpenSSL::PKey::RSA.new(OTHER_PRIVATE_KEY.public_to_pem)
 
   FILE_BLOCKS_START = RubyVault::VaultFile::SECTION_BOUNDARIES[:file_blocks][:start]
   COMMITTED_LENGTH_START = RubyVault::VaultFile::SECTION_BOUNDARIES[:committed_length][:start]

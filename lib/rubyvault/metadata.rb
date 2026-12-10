@@ -60,7 +60,7 @@ module RubyVault
     end
 
     def derive_keys
-      m = @rsa_pem.decrypt(@metadata_key_enc, OAEP_OPTIONS)
+      m = decrypt_metadata_key
       @enc_key = hkdf(m, "rubyvault v3 meta enc")
       @mac_key = hkdf(m, "rubyvault v3 meta mac")
 
@@ -102,6 +102,15 @@ module RubyVault
       end
 
       {key: key, value: value, encrypted: flags[0] == '1', bytes_read: 3 + key_length + value_length}
+    end
+
+    def decrypt_metadata_key
+      m = @rsa_pem.decrypt(@metadata_key_enc, OAEP_OPTIONS)
+      raise WrongKey unless m.bytesize == 32
+
+      m
+    rescue OpenSSL::PKey::PKeyError
+      raise WrongKey
     end
 
     def hkdf(m, info)
