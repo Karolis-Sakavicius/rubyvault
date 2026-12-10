@@ -19,6 +19,8 @@ Gem::Specification.new do |spec|
   spec.required_ruby_version = ">= 3.0"
 
   # Only library code and docs are packaged - never keys or vault files.
-  spec.files = Dir["lib/**/*.rb", "README.md", "LICENSE"]
+  spec.files = Dir["lib/**/*.rb", "exe/*", "README.md", "LICENSE"]
+  spec.bindir = "exe"
+  spec.executables = ["rubyvault"]
   spec.require_paths = ["lib"]
 end

@@ -16,6 +16,7 @@ It's a hobby project. The file format (v3) may still change in incompatible ways
 * **Crash-safe appends:** a save interrupted at any point (crash, `kill -9`, power cut) never leaves a vault that can't be opened.
 * **Safe for concurrent use:** processes and threads adding to the same vault wait for each other, with an optional timeout.
 * **One damaged block doesn't take down the vault.** It's reported, and the rest stays readable.
+* **A `rubyvault` command-line tool** for creating vaults, adding, listing, extracting and verifying files, and generating keys.
 
 ## Requirements
 
@@ -38,6 +39,14 @@ gem "rubyvault", path: "../rubyvault"
 ```
 
 ## Generating keys
+
+The easiest way is the command-line tool. It asks for a passphrase to protect the private key:
+
+```sh
+rubyvault keygen vault        # writes vault.key (private, rw-------) and vault.pub (public)
+```
+
+With `openssl`:
 
 ```sh
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out vault.key   # private key - keep it safe
@@ -227,6 +236,42 @@ end
 
 For web requests that only open the vault briefly (for example to count files), use a short `lock_timeout` and show a "busy, try again" message on `LockTimeout`.
 
+## Command line
+
+The gem installs a `rubyvault` command. In this repository, run it as `ruby exe/rubyvault` (or `bundle exec exe/rubyvault`).
+
+```sh
+rubyvault keygen vault                                     # vault.key + vault.pub
+rubyvault create photos.rvault --key vault.key --meta title=Photos --secret-meta owner=me
+rubyvault add photos.rvault IMG_*.jpg --key vault.pub      # the public key is enough
+rubyvault add photos.rvault /tmp/x7f3 --name "Nida beach.jpg" --key vault.pub
+rubyvault info photos.rvault --key vault.pub               # summary; works with either key
+rubyvault list photos.rvault --key vault.key               # numbered list (names need the private key)
+rubyvault extract photos.rvault restored/ --key vault.key          # everything
+rubyvault extract photos.rvault restored/ 1 5 7 --key vault.key    # numbers from `list`
+rubyvault verify photos.rvault --key vault.key [--verbose]
+```
+
+```
+$ rubyvault list photos.rvault --key vault.key
+#  Name              Size  Modified
+1  IMG_0001.jpg    3.2 MB  2026-07-14 12:31
+2  Nida beach.jpg  2.9 MB  2026-07-14 18:02
+3  [DAMAGED]       1.1 MB  2026-07-15 09:10  damaged: File key at offset 7688 cannot be decrypted with this private key
+
+$ rubyvault verify photos.rvault --key vault.key
+  DAMAGED  #3 [DAMAGED]: File key at offset 7688 cannot be decrypted with this private key
+1 of 3 files damaged (#3)
+```
+
+* **Keys:** `--key PATH`, or set `RUBYVAULT_KEY`. Passphrase-protected private keys are asked for on the terminal. For scripts, set `RUBYVAULT_PASSPHRASE` (keep in mind that other programs running as you can read environment variables).
+* **Busy vaults:** commands give up after **10 seconds** if another program has the vault open. Change that with `--lock-timeout SECONDS` (`0` = don't wait).
+* **Damaged files:** `extract` skips them and extracts the rest; `verify` lists them. Both then exit with status 1.
+* **Safe by default:** `create` and `keygen` never overwrite existing files. `extract` creates the directory if needed and never overwrites files in it. File names are untrusted, so control characters in them are shown as `?`.
+* **Exit status:** `0` success, `1` failure (damaged files, wrong key or passphrase, busy vault...), `2` bad command line.
+
+Run `rubyvault help` or `rubyvault COMMAND --help` for all options.
+
 ## Errors
 
 Every vault-specific error inherits from `RubyVault::Error`, so `rescue RubyVault::Error` catches all of them.
@@ -336,7 +381,7 @@ The test suite covers:
 
 ## TODO
 
-* A CLI (`rubyvault list|extract|add`).
+* `--json` output for `list` and `verify`.
 * Crash-safe metadata edits.
 * Store a public key fingerprint, so files added with the wrong key are refused instead of ending up damaged.
 * Tamper-proofing, so that files can't be removed without it being detected.

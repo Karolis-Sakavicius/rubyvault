@@ -91,14 +91,18 @@ module RubyVault
     # permission) stop it, since they would fail for every file.
     # Yields each file with the path written or the error; returns an ExtractionReport.
     # Requires the private key.
-    def extract_all(dir)
+    # files: only extract these (saved files of this vault); default: all of them.
+    def extract_all(dir, files: nil)
       raise NoPrivateKey, "Extracting requires the private key." unless @rsa_pem.private?
       raise ArgumentError, "#{dir} is not a directory" unless File.directory?(dir)
+
+      selected = files || saved_files
+      raise ArgumentError, "Only saved files of this vault can be extracted" unless (selected - saved_files).empty?
 
       written = []
       failed = []
 
-      saved_files.each do |file|
+      selected.each do |file|
         result = begin
           file.extract_to(dir)
         rescue IntegrityError, TruncatedBlock => e
@@ -118,6 +122,11 @@ module RubyVault
       raise IntegrityError, report.summary unless report.ok?
 
       report
+    end
+
+    # Bytes left over from an interrupted save (not part of the vault; removed by the next save).
+    def uncommitted_bytes
+      @file_blocks.uncommitted_bytes
     end
 
     def save!

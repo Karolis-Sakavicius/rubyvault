@@ -99,6 +99,26 @@ class TestExtractAll < VaultTestCase
     File.chmod(0o700, @out)
   end
 
+  def test_only_selected_files
+    add_files(write_file('a.txt', 'a'), write_file('b.txt', 'b'), write_file('c.txt', 'c'))
+
+    report = open_vault { |archive| archive.extract_all(@out, files: archive.files.values_at(2, 0)) }
+
+    assert_equal %w[c.txt a.txt], report.written.map { |file, _| file.name }
+    assert_equal %w[a.txt c.txt], Dir.children(@out).sort
+  end
+
+  def test_selected_files_must_be_saved_files_of_this_vault
+    add_files(write_file('a.txt', 'a'))
+
+    RubyVault::Archive.open(@vault_path, rsa_pem: PRIVATE_KEY) do |archive|
+      pending = archive.add_file(write_file('b.txt', 'b'))
+
+      assert_raises(ArgumentError) { archive.extract_all(@out, files: [pending]) }
+    end
+    assert_empty Dir.children(@out)
+  end
+
   def test_requires_the_private_key
     add_files(write_file('a.txt', 'a'))
 
