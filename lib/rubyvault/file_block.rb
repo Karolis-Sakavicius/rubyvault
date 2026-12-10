@@ -31,6 +31,7 @@ module RubyVault
     CHUNK_SIZE = 1024 * 1024
     MAX_FILENAME_BYTES = 255 # limit of common filesystems (ext4, NTFS, APFS)
     MAX_EXTENSION_BYTES = 32 # longer "extensions" are treated as part of the name
+    EXTRACTED_FILE_MODE = 0o600
     OAEP_OPTIONS = {
       "rsa_padding_mode" => "oaep",
       "rsa_oaep_md"      => "sha256",
@@ -113,12 +114,13 @@ module RubyVault
     #   component is used - "../../x" is written as "x", inside dir.
     # - Damaged blocks whose contents are intact are written as "damaged-block-<offset>".
     # - The stored mtime is restored.
+    # - The file is readable and writable only by its owner (0600), like the vault's contents.
     def extract_to(dir)
       raise ArgumentError, "#{dir} is not a directory" unless File.directory?(dir)
 
       temp_path = File.join(dir, ".rubyvault-#{OpenSSL::Random.random_bytes(8).unpack1('H*')}.tmp")
 
-      File.open(temp_path, File::WRONLY | File::CREAT | File::EXCL | File::BINARY) do |file|
+      File.open(temp_path, File::WRONLY | File::CREAT | File::EXCL | File::BINARY, EXTRACTED_FILE_MODE) do |file|
         extract(file)
         file.flush
         file.fsync

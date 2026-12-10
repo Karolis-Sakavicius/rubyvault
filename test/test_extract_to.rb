@@ -20,6 +20,18 @@ class TestExtractTo < VaultTestCase
     assert_equal 1_700_000_000, File.mtime(written.first).to_i
   end
 
+  def test_extracted_files_are_private_to_their_owner
+    add_named('photo.jpg', 'jpeg bytes')
+
+    old_umask = File.umask(0o000) # even with a permissive umask
+    written = extract_all
+    File.umask(old_umask)
+
+    assert_equal 0o600, File.stat(written.first).mode & 0o777
+  ensure
+    File.umask(old_umask) if old_umask
+  end
+
   def test_duplicate_names_get_a_number
     3.times { |i| add_named('photo.jpg', "version #{i}") }
     add_named('README', 'no extension')

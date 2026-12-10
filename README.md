@@ -115,6 +115,7 @@ end
 * **Only the last part of the stored name is used.** Names are untrusted (anyone with the public key chooses them), so `../../x` is written as `x`, inside `dir`.
 * **Names are shortened to fit the filesystem's 255-byte limit,** keeping the extension.
 * **The stored mtime is restored.**
+* **Extracted files are readable only by you** (permissions `rw-------`), whatever your umask is. Use `File.chmod` afterwards if you want them shared.
 
 `extract(io)` checks the contents only **at the end**, because the data is streamed. If it raises `IntegrityError`, discard whatever was already written to `io`.
 

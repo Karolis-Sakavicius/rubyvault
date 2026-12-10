@@ -1,4 +1,5 @@
-require_relative 'file_block.rb'
+require_relative 'vault_file'
+require_relative 'file_block'
 require_relative 'errors'
 
 module RubyVault

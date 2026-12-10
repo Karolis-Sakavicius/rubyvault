@@ -1,8 +1,8 @@
 require 'openssl'
-require_relative './vault_file.rb'
-require_relative './metadata.rb'
-require_relative './flags.rb'
-require_relative './file_blocks.rb'
+require_relative 'vault_file'
+require_relative 'metadata'
+require_relative 'flags'
+require_relative 'file_blocks'
 require_relative 'errors'
 
 module RubyVault
