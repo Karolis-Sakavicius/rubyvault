@@ -56,10 +56,10 @@ class TestArchive < VaultTestCase
   end
 
   def test_rejects_other_format_versions
-    File.binwrite(@vault_path, [10, 68, 123, 34, 2, 0].pack('C*').ljust(FILE_BLOCKS_START, "\0"))
+    File.binwrite(@vault_path, [10, 68, 123, 34, 3, 0].pack('C*').ljust(FILE_BLOCKS_START, "\0"))
 
     error = assert_raises(RubyVault::UnsupportedVersion) { open_vault }
-    assert_equal 'Vault version 2, expected 3', error.message
+    assert_equal 'Vault version 3, expected 4', error.message
   end
 
   def test_rejects_files_that_are_not_vaults
@@ -86,7 +86,7 @@ class TestArchive < VaultTestCase
       [archive, archive.metadata, archive.files.first].each do |object|
         refute_match(/secret|@rsa_pem|key/i, object.inspect)
       end
-      assert_equal '#<Archive v3 files=1>', archive.inspect
+      assert_equal '#<Archive v4 files=1>', archive.inspect
     end
   end
 
@@ -106,7 +106,7 @@ class TestArchive < VaultTestCase
   end
 
   def test_versions
-    assert_equal 3, RubyVault::Archive::FORMAT_VERSION
+    assert_equal 4, RubyVault::Archive::FORMAT_VERSION
     assert_match(/\A\d+\.\d+\.\d+\z/, RubyVault::VERSION)
   end
 end

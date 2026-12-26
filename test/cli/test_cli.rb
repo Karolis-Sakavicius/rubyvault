@@ -26,7 +26,7 @@ class TestCLI < CLITestCase
   end
 
   def test_version
-    assert_equal "rubyvault #{RubyVault::VERSION} (vault format v3)\n", assert_success(rubyvault('--version'))
+    assert_equal "rubyvault #{RubyVault::VERSION} (vault format v4)\n", assert_success(rubyvault('--version'))
   end
 
   def test_usage_errors_exit_with_2

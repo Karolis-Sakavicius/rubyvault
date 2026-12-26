@@ -9,7 +9,8 @@ module RubyVault
       flags: {start: 5, end: 5},
       metadata_key: {start: 6, end: 517},
       metadata_length: {start: 518, end: 519},
-      metadata: {start: 520, end: 2039},
+      metadata: {start: 520, end: 2023},
+      chain_head: {start: 2024, end: 2039},
       committed_length: {start: 2040, end: 2047},
       file_blocks: {start: 2048}
     }.freeze

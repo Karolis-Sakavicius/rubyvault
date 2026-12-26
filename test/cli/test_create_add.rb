@@ -46,7 +46,7 @@ class TestCLICreateAdd < CLITestCase
   def test_create_with_too_much_metadata_leaves_nothing_behind
     rows = 6.times.flat_map { |i| ['--secret-meta', "k#{i}=#{'v' * 255}"] }
 
-    assert_fails(rubyvault('create', @vault_path, '--key', @private_key, *rows), 1, /surpass 1488 bytes/)
+    assert_fails(rubyvault('create', @vault_path, '--key', @private_key, *rows), 1, /surpass 1472 bytes/)
     refute File.exist?(@vault_path)
   end
 

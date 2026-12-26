@@ -18,7 +18,7 @@ class TestCLIInfoList < CLITestCase
 
     out = assert_success(rubyvault('info', @vault_path, '--key', @private_key))
 
-    assert_match(/^Format: +v3$/, out)
+    assert_match(/^Format: +v4$/, out)
     assert_match(/^Files: +2 \(2\.0 KB of contents\)$/, out)
     assert_match(/^Damaged: +0 /, out)
     assert_match(/^Metadata: +2 rows, 1 encrypted$/, out)

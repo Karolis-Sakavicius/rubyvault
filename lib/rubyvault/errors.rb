@@ -34,7 +34,7 @@ module RubyVault
 
   class MetadataFull < Error
     def initialize
-      super("Metadata contents surpass 1488 bytes limit.")
+      super("Metadata contents surpass 1472 bytes limit.")
     end
   end
 

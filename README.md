@@ -4,7 +4,7 @@ An append-only encrypted vault: a single file that **anyone holding the public k
 
 Typical use: keep only the public key on a server. The server can keep adding uploads to the vault, but if the server is ever compromised, the attacker can't read anything that's already in it.
 
-It's a hobby project. The file format (v3) may still change in incompatible ways until 1.0.
+It's a hobby project. The file format (v4) may still change in incompatible ways until 1.0.
 
 ## Features
 
@@ -284,7 +284,7 @@ Every vault-specific error inherits from `RubyVault::Error`, so `rescue RubyVaul
 | `TruncatedBlock` | Committed data is missing from the end of the vault |
 | `SignatureMismatchError` | The file isn't a RubyVault vault |
 | `UnsupportedVersion` | The vault uses a different format version |
-| `MetadataFull` | Metadata rows would exceed 1,488 bytes |
+| `MetadataFull` | Metadata rows would exceed 1,472 bytes |
 | `NotCommitted` | Extracting a file that was added but not saved yet |
 | `LockTimeout` | `lock_timeout` ran out while another `Archive` had the vault open |
 
@@ -305,7 +305,7 @@ Invalid arguments (bad names, non-files, a key that isn't 4096 bits, a bad `lock
 * **Adding junk.** Anyone with the public key can add files, including garbage. Files added with a *different* public key show up as damaged.
 * **Damage from crashes during metadata edits.** Metadata edits (private key only) overwrite the header in place. A crash in the middle of one can leave a vault whose metadata fails authentication. Adding files is crash-safe; editing metadata isn't yet.
 
-## File format (v3)
+## File format (v4)
 
 All integers are little-endian. The vault is a 2,048-byte header followed by file blocks.
 
@@ -314,16 +314,17 @@ All integers are little-endian. The vault is a 2,048-byte header followed by fil
 | Offset | Size | Field | Notes |
 |---|---|---|---|
 | 0 | 4 | signature | `0A 44 7B 22` |
-| 4 | 1 | format version | `3` |
+| 4 | 1 | format version | `4` |
 | 5 | 1 | flags | reserved, `0` |
 | 6 | 512 | padlocked metadata key M | RSA-OAEP-SHA256 |
 | 518 | 2 | metadata length T | `S<` |
 | 520 | T | metadata rows | see below |
 | 520+T | 32 | metadata tag | HMAC-SHA256 over bytes 0 … 519+T |
+| 2024 | 16 | chain head | reserved for tamper detection, zero for now |
 | 2040 | 8 | committed length | `Q<`, bytes of file blocks that belong to the vault |
 | 2048 | | file blocks | |
 
-Metadata rows and their tag must fit before byte 2040, so the rows can take at most **1,488 bytes**. Each row is:
+Metadata rows and their tag must fit before byte 2024, so the rows can take at most **1,472 bytes**. Each row is:
 
 | Size | Field |
 |---|---|
@@ -335,8 +336,8 @@ Metadata rows and their tag must fit before byte 2040, so the rows can take at m
 
 Encrypted keys and values use AES-256-CTR with a zero IV, as one continuous keystream across all encrypted rows in order. New rows continue the stream, and existing rows are never rewritten. The keys come from M:
 
-* `enc_key = HKDF-SHA256(M, info: "rubyvault v3 meta enc")`
-* `mac_key = HKDF-SHA256(M, info: "rubyvault v3 meta mac")`
+* `enc_key = HKDF-SHA256(M, info: "rubyvault v4 meta enc")`
+* `mac_key = HKDF-SHA256(M, info: "rubyvault v4 meta mac")`
 
 **The committed length** is deliberately outside the metadata tag, so saves with only the public key can update it. A save writes the block, `fsync`s, and only then moves the committed length past the block (and `fsync`s again). Bytes after the committed length are leftovers from an interrupted save: they're ignored when reading, and removed by the next save.
 
@@ -358,8 +359,8 @@ Offsets are relative to the start of the block. The block takes 844 + L bytes.
 
 The keys come from K:
 
-* `name_key = HKDF-SHA256(K, info: "rubyvault v3 name")`
-* `content_key = HKDF-SHA256(K, info: "rubyvault v3 data")`
+* `name_key = HKDF-SHA256(K, info: "rubyvault v4 name")`
+* `content_key = HKDF-SHA256(K, info: "rubyvault v4 data")`
 
 The zero contents nonce is safe because every block has its own random K. The name nonce is random so that a future rename can re-encrypt the name under the same K. That's also why the mtime isn't covered by the contents tag.
 

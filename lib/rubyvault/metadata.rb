@@ -13,8 +13,8 @@ require_relative 'errors'
 
 module RubyVault
   class Metadata
-    # Metadata section is bytes 520-2039; the rows are followed by a 32-byte HMAC tag.
-    MAX_ROWS_SIZE = 2040 - 520 - 32 # 1488
+    # Metadata section is bytes 520-2023; the rows are followed by a 32-byte HMAC tag.
+    MAX_ROWS_SIZE = 2024 - 520 - 32 # 1472
     OAEP_OPTIONS = {
       "rsa_padding_mode" => "oaep",
       "rsa_oaep_md"      => "sha256",
@@ -61,8 +61,8 @@ module RubyVault
 
     def derive_keys
       m = decrypt_metadata_key
-      @enc_key = hkdf(m, "rubyvault v3 meta enc")
-      @mac_key = hkdf(m, "rubyvault v3 meta mac")
+      @enc_key = hkdf(m, "rubyvault v4 meta enc")
+      @mac_key = hkdf(m, "rubyvault v4 meta mac")
 
       @cipher = OpenSSL::Cipher.new("aes-256-ctr").decrypt
       @cipher.key = @enc_key

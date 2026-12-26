@@ -9,7 +9,7 @@ require_relative 'errors'
 
 module RubyVault
   class Archive
-    FORMAT_VERSION = 3
+    FORMAT_VERSION = 4
 
     attr_reader :version, :metadata, :flags
 

@@ -298,8 +298,8 @@ module RubyVault
     # K -> name key + content key. The info labels are part of the file format.
     def derive_keys(k)
       {
-        name: OpenSSL::KDF.hkdf(k, salt: "", info: "rubyvault v3 name", length: 32, hash: "SHA256"),
-        content: OpenSSL::KDF.hkdf(k, salt: "", info: "rubyvault v3 data", length: 32, hash: "SHA256")
+        name: OpenSSL::KDF.hkdf(k, salt: "", info: "rubyvault v4 name", length: 32, hash: "SHA256"),
+        content: OpenSSL::KDF.hkdf(k, salt: "", info: "rubyvault v4 data", length: 32, hash: "SHA256")
       }
     end
 

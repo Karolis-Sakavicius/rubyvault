@@ -40,16 +40,17 @@ class TestMetadata < VaultTestCase
     end
   end
 
-  def test_rows_fit_up_to_1488_bytes
-    create_vault { |archive| fill_metadata(archive, 1488) }
+  def test_rows_fit_up_to_1472_bytes
+    create_vault { |archive| fill_metadata(archive, 1472) }
 
-    assert_equal 1488, rows(PRIVATE_KEY).sum { |key, value, _| 3 + key.bytesize + value.bytesize }
+    assert_equal 1472, rows(PRIVATE_KEY).sum { |key, value, _| 3 + key.bytesize + value.bytesize }
+    assert_equal "\0" * 16, File.binread(@vault_path, 16, 2024), 'metadata must not overwrite the chain head'
     assert_equal 0, committed_length, 'metadata must not overwrite the commit marker'
   end
 
-  def test_rows_over_1488_bytes_are_rejected
+  def test_rows_over_1472_bytes_are_rejected
     RubyVault::Archive.open(@vault_path, rsa_pem: PRIVATE_KEY) do |archive|
-      fill_metadata(archive, 1489)
+      fill_metadata(archive, 1473)
 
       assert_raises(RubyVault::MetadataFull) { archive.save! }
     end
