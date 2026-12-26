@@ -2,6 +2,7 @@ require 'openssl'
 require_relative 'vault_file'
 require_relative 'metadata'
 require_relative 'flags'
+require_relative 'commit_record'
 require_relative 'file_blocks'
 require_relative 'verification_report'
 require_relative 'extraction_report'
@@ -32,7 +33,8 @@ module RubyVault
 
       @flags = Flags.new(@vault_file, flags)
       @metadata = Metadata.new(@rsa_pem, @vault_file)
-      @file_blocks = FileBlocks.new(@vault_file, @rsa_pem)
+      @commit_record = CommitRecord.new(@vault_file)
+      @file_blocks = FileBlocks.new(@vault_file, @rsa_pem, committed_length: @commit_record.committed_length)
     rescue
       @vault_file&.close
       raise
@@ -59,6 +61,7 @@ module RubyVault
 
     # Checks every saved file's key, name and contents. (The metadata was already checked when
     # the vault was opened.) Damaged files don't stop the check - every file is checked.
+    # Then unwraps the chain head to check that no saved file was removed, reordered or replaced.
     # Yields each file with nil or the error found, e.g. for progress output.
     # Returns a VerificationReport. Requires the private key.
     def verify
@@ -78,10 +81,14 @@ module RubyVault
         yield file, error if block_given?
       end
 
+      chain, chain_break = @commit_record.check(saved_files)
+
       VerificationReport.new(
         files_checked: saved_files.size,
         damaged: damaged,
-        uncommitted_bytes: @file_blocks.uncommitted_bytes
+        uncommitted_bytes: @file_blocks.uncommitted_bytes,
+        chain: chain,
+        chain_break: chain_break
       )
     end
 
@@ -116,9 +123,11 @@ module RubyVault
       ExtractionReport.new(written: written, failed: failed)
     end
 
-    # Like verify, but raises IntegrityError if any file is damaged. Returns the report otherwise.
+    # Like verify, but raises Tampered if the chain is broken, or IntegrityError if any file is
+    # damaged or the chain can't be checked. Returns the report otherwise.
     def verify!(&block)
       report = verify(&block)
+      raise Tampered, report.summary if report.tampered?
       raise IntegrityError, report.summary unless report.ok?
 
       report
@@ -135,7 +144,8 @@ module RubyVault
 
       @flags.commit_changes!
       @metadata.commit_changes!
-      @file_blocks.commit_changes!
+      @commit_record.commit_changes!
+      @file_blocks.commit_changes! { |block| @commit_record.append!(block) }
 
       @vault_file.flush
     end

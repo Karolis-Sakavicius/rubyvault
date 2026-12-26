@@ -45,7 +45,7 @@ class TestCLIInfoList < CLITestCase
   def test_info_shows_uncommitted_bytes
     add_files(write_file('a.txt', 'a'))
     in_child_process do
-      RubyVault::FileBlocks.prepend(Module.new { def write_committed_length(length) = length.positive? ? exit!(9) : super })
+      RubyVault::CommitRecord.prepend(Module.new { def append!(_block) = exit!(9) })
       add_files(write_file('lost.txt', 'lost'))
     end
 

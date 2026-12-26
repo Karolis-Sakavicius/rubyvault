@@ -3,6 +3,8 @@
 require_relative 'cli_test_case'
 
 class TestCLIExtractVerify < CLITestCase
+  CHAIN_INTACT = 'Chain intact: no saved file was removed, reordered or replaced.'
+
   def setup
     super
     create_vault
@@ -61,13 +63,14 @@ class TestCLIExtractVerify < CLITestCase
   # --- verify -------------------------------------------------------------------------
 
   def test_verify_healthy_vault
-    assert_equal "All 3 files intact\n", assert_success(rubyvault('verify', @vault_path, '--key', @private_key))
+    assert_equal "All 3 files intact\n#{CHAIN_INTACT}\n", assert_success(rubyvault('verify', @vault_path, '--key', @private_key))
   end
 
   def test_verify_verbose_lists_every_file
     out = assert_success(rubyvault('verify', @vault_path, '--key', @private_key, '--verbose'))
 
-    assert_equal ['  ok       #1 a.txt', '  ok       #2 b.txt', '  ok       #3 c.txt', 'All 3 files intact'], out.lines.map(&:chomp)
+    assert_equal ['  ok       #1 a.txt', '  ok       #2 b.txt', '  ok       #3 c.txt', 'All 3 files intact', CHAIN_INTACT],
+                 out.lines.map(&:chomp)
   end
 
   def test_verify_damaged_vault
@@ -81,19 +84,46 @@ class TestCLIExtractVerify < CLITestCase
     assert_equal [
       "  DAMAGED  #1 a.txt: Contents at offset #{offsets[0]} failed authentication",
       "  DAMAGED  #3 [DAMAGED]: File name at offset #{offsets[2]} failed authentication",
-      '2 of 3 files damaged (#1, #3)'
+      '2 of 3 files damaged (#1, #3)',
+      CHAIN_INTACT
     ], out.lines.map(&:chomp)
   end
 
   def test_verify_mentions_uncommitted_bytes
     in_child_process do
-      RubyVault::FileBlocks.prepend(Module.new { def write_committed_length(length) = length.positive? ? exit!(9) : super })
+      RubyVault::CommitRecord.prepend(Module.new { def append!(_block) = exit!(9) })
       add_files(write_file('lost.txt', 'lost'))
     end
 
     out = assert_success(rubyvault('verify', @vault_path, '--key', @private_key))
 
     assert_match(/^Note: \d+ B left over from an interrupted save \(not part of the vault; removed by the next save\)\.$/, out)
+  end
+
+  def test_verify_reports_a_broken_chain
+    last = block_offsets.last
+    File.truncate(@vault_path, FILE_BLOCKS_START + last) # cut off c.txt...
+    File.open(@vault_path, 'r+b') do |file| # ...and fix up the committed length
+      file.pos = COMMITTED_LENGTH_START
+      file.write([last].pack('Q<'))
+    end
+
+    status, out, = rubyvault('verify', @vault_path, '--key', @private_key)
+
+    assert_equal 1, status
+    assert_equal ['All 2 files intact',
+                  'TAMPERED: the chain is broken. Files were removed, reordered or replaced after they were saved.'],
+                 out.lines.map(&:chomp)
+  end
+
+  def test_verify_reports_an_unverifiable_chain
+    flip_byte(@vault_path, FILE_BLOCKS_START + block_offsets[1] + 100) # b.txt's padlocked key
+
+    status, out, = rubyvault('verify', @vault_path, '--key', @private_key)
+
+    assert_equal 1, status
+    assert_equal "Chain can't be checked: the key of #2 is unreadable, so it can't be confirmed that no file was removed.",
+                 out.lines.last.chomp
   end
 
   def test_verify_needs_the_private_key

@@ -12,6 +12,7 @@ It's a hobby project. The file format (v4) may still change in incompatible ways
 * File names are encrypted too, and padded so their length doesn't show.
 * Vault metadata (rows such as a title) can be encrypted or plaintext. All metadata is authenticated with HMAC-SHA256.
 * Any change to a file's name, size, mtime or contents is detected.
+* **Removed, reordered or swapped files are detected** by `verify`, even though writers only have the public key (see [the chain head](#the-chain-head)).
 * No limit on the number of files. Files are streamed in 1 MB chunks, so large files don't need to fit in memory.
 * **Crash-safe appends:** a save interrupted at any point (crash, `kill -9`, power cut) never leaves a vault that can't be opened.
 * **Safe for concurrent use:** processes and threads adding to the same vault wait for each other, with an optional timeout.
@@ -163,7 +164,7 @@ Damage is only detectable with the private key. Damaged *contents* are only noti
 
 ### Verifying
 
-`verify` checks the key, name and **contents** of every saved file, without writing anything. It needs the private key, and it reads and decrypts the whole vault, so it takes a while on big vaults. A damaged file doesn't stop the check.
+`verify` checks the key, name and **contents** of every saved file, and that no saved file was removed, reordered or replaced. It writes nothing. It needs the private key, and it reads and decrypts the whole vault, so it takes a while on big vaults. A damaged file doesn't stop the check.
 
 ```ruby
 RubyVault::Archive.open("photos.rvault", rsa_pem: private_key) do |vault|
@@ -172,12 +173,22 @@ RubyVault::Archive.open("photos.rvault", rsa_pem: private_key) do |vault|
   report.ok?                # => false
   report.summary            # => "1 of 214 files damaged (offsets 7688)"
   report.damaged            # => [[file, #<RubyVault::IntegrityError: Contents at offset 7688 failed authentication>]]
+  report.chain              # => :intact, :tampered or :unverifiable
   report.uncommitted_bytes  # => 0 - leftovers from an interrupted save, not damage
 
-  vault.verify!             # same, but raises IntegrityError (with the summary) if anything is damaged
+  vault.verify!             # same, but raises Tampered if the chain is broken,
+                            # or IntegrityError if anything is damaged
   vault.files.first.verify! # a single file
 end
 ```
+
+The chain result is one of:
+
+* `:intact`: every saved file is still there, in its original order.
+* `:tampered`: a saved file was removed, moved or replaced (or the chain head was changed). `ok?` is false and `tampered?` is true.
+* `:unverifiable`: some file's padlocked key can't be read, so the check can't get past it (`report.chain_break` is that file). The other files are still readable, but it can't be confirmed that nothing was removed. An accident and an attack look the same here.
+
+Damaged *contents* don't affect the chain: the key is still readable, so the check still works.
 
 The metadata needs no separate check: it's verified every time the vault is opened with the private key.
 
@@ -262,11 +273,12 @@ $ rubyvault list photos.rvault --key vault.key
 $ rubyvault verify photos.rvault --key vault.key
   DAMAGED  #3 [DAMAGED]: File key at offset 7688 cannot be decrypted with this private key
 1 of 3 files damaged (#3)
+Chain can't be checked: the key of #3 is unreadable, so it can't be confirmed that no file was removed.
 ```
 
 * **Keys:** `--key PATH`, or set `RUBYVAULT_KEY`. Passphrase-protected private keys are asked for on the terminal. For scripts, set `RUBYVAULT_PASSPHRASE` (keep in mind that other programs running as you can read environment variables).
 * **Busy vaults:** commands give up after **10 seconds** if another program has the vault open. Change that with `--lock-timeout SECONDS` (`0` = don't wait).
-* **Damaged files:** `extract` skips them and extracts the rest; `verify` lists them. Both then exit with status 1.
+* **Damaged files:** `extract` skips them and extracts the rest; `verify` lists them. Both then exit with status 1. `verify` also exits with 1 if the chain is broken or can't be checked.
 * **Safe by default:** `create` and `keygen` never overwrite existing files. `extract` creates the directory if needed and never overwrites files in it. File names are untrusted, so control characters in them are shown as `?`.
 * **Exit status:** `0` success, `1` failure (damaged files, wrong key or passphrase, busy vault...), `2` bad command line.
 
@@ -281,6 +293,7 @@ Every vault-specific error inherits from `RubyVault::Error`, so `rescue RubyVaul
 | `NoPrivateKey` | Creating a vault, adding metadata or extracting with only the public key |
 | `WrongKey` | The private key doesn't belong to this vault (or the vault's key area is damaged) |
 | `IntegrityError` | Metadata, a name or contents failed authentication; a block has no valid signature |
+| `Tampered` | `verify!` found that saved files were removed, reordered or replaced (a subclass of `IntegrityError`) |
 | `TruncatedBlock` | Committed data is missing from the end of the vault |
 | `SignatureMismatchError` | The file isn't a RubyVault vault |
 | `UnsupportedVersion` | The vault uses a different format version |
@@ -292,7 +305,7 @@ Invalid arguments (bad names, non-files, a key that isn't 4096 bits, a bad `lock
 
 ## Security model
 
-**What it protects against:** someone who gets the vault file, or the server with the public key, **can't read** file contents, file names or encrypted metadata, and **can't change** existing ones without it being detected.
+**What it protects against:** someone who gets the vault file, or the server with the public key, **can't read** file contents, file names or encrypted metadata, and **can't change** existing ones without it being detected. They also **can't remove, reorder or replace** saved files without `verify` noticing.
 
 **What it doesn't hide:** anyone with the vault file can see:
 
@@ -301,8 +314,10 @@ Invalid arguments (bad names, non-files, a key that isn't 4096 bits, a bad `lock
 
 **What it doesn't prevent:**
 
-* **Removing files.** There's no list of files that would reveal a gap. Someone with write access to the vault file can truncate it, or cut whole blocks out and fix up the committed length, without it being detected. Detecting that ("tamper-proofing") is on the TODO list.
-* **Adding junk.** Anyone with the public key can add files, including garbage. Files added with a *different* public key show up as damaged.
+* **Going back to an older copy.** An older copy of the vault is a perfectly valid vault. Anyone who has one can hand it back instead of the current one: the writer of the newest file (who had the vault just before adding it), backups, sync services' version history. Nothing inside a single file can tell "older" from "newer with files removed".
+* **Replacing the whole vault.** Someone can build a new vault with the same public key and their own files. Its chain is intact, because they made it themselves. Sealing vaults with the owner's key, to catch this, is on the TODO list.
+* **Removing files, loudly.** Deleting the vault, or damaging a file's padlocked key, is always possible. `verify` then reports the chain as unverifiable instead of intact.
+* **Adding junk.** Anyone with the public key can add files, including garbage. Files added with a *different* public key show up as damaged, and the chain can't be checked past them.
 * **Damage from crashes during metadata edits.** Metadata edits (private key only) overwrite the header in place. A crash in the middle of one can leave a vault whose metadata fails authentication. Adding files is crash-safe; editing metadata isn't yet.
 
 ## File format (v4)
@@ -320,7 +335,7 @@ All integers are little-endian. The vault is a 2,048-byte header followed by fil
 | 518 | 2 | metadata length T | `S<` |
 | 520 | T | metadata rows | see below |
 | 520+T | 32 | metadata tag | HMAC-SHA256 over bytes 0 … 519+T |
-| 2024 | 16 | chain head | reserved for tamper detection, zero for now |
+| 2024 | 16 | chain head H | see below |
 | 2040 | 8 | committed length | `Q<`, bytes of file blocks that belong to the vault |
 | 2048 | | file blocks | |
 
@@ -339,7 +354,21 @@ Encrypted keys and values use AES-256-CTR with a zero IV, as one continuous keys
 * `enc_key = HKDF-SHA256(M, info: "rubyvault v4 meta enc")`
 * `mac_key = HKDF-SHA256(M, info: "rubyvault v4 meta mac")`
 
-**The committed length** is deliberately outside the metadata tag, so saves with only the public key can update it. A save writes the block, `fsync`s, and only then moves the committed length past the block (and `fsync`s again). Bytes after the committed length are leftovers from an interrupted save: they're ignored when reading, and removed by the next save.
+**The commit record** (bytes 2024–2047: the chain head and the committed length) is deliberately outside the metadata tag, so saves with only the public key can update it. A save writes the block, `fsync`s, and only then writes the new commit record in one 24-byte write (and `fsync`s again). Bytes after the committed length are leftovers from an interrupted save: they're ignored when reading, and removed by the next save.
+
+### The chain head
+
+Every save wraps the chain head once per new block, using a key derived from that block's own K:
+
+```
+H(0) = 16 zero bytes
+H(n) = AES-256(chain_key of block n, H(n-1))    # one block, raw AES (ECB, no padding)
+chain_key = HKDF-SHA256(K, info: "rubyvault v4 chain")
+```
+
+Only the newest H is stored. Wrapping needs only the current head and the new block's K, so writers with only the public key can do it. Checking needs every block's K, so it needs the private key: `verify` unwraps H with each block's chain key, newest block first, and expects to end up at H(0).
+
+Removing the newest block would mean storing the previous head, `AES⁻¹(chain_key, H)`, and the newest block's K is padlocked. Removing, moving or swapping a block anywhere else would need the keys of every block after it. Either way, the unwrapping no longer ends at H(0).
 
 ### File block
 
@@ -361,6 +390,7 @@ The keys come from K:
 
 * `name_key = HKDF-SHA256(K, info: "rubyvault v4 name")`
 * `content_key = HKDF-SHA256(K, info: "rubyvault v4 data")`
+* `chain_key = HKDF-SHA256(K, info: "rubyvault v4 chain")`, see [the chain head](#the-chain-head)
 
 The zero contents nonce is safe because every block has its own random K. The name nonce is random so that a future rename can re-encrypt the name under the same K. That's also why the mtime isn't covered by the contents tag.
 
@@ -385,7 +415,7 @@ The test suite covers:
 * `--json` output for `list` and `verify`.
 * Crash-safe metadata edits.
 * Store a public key fingerprint, so files added with the wrong key are refused instead of ending up damaged.
-* Tamper-proofing, so that files can't be removed without it being detected.
+* Seal vaults with the owner's key, so that a whole vault can't be replaced with a fake one.
 * Recovering the rest of the vault after structural damage to a block.
 * Real flags.
 

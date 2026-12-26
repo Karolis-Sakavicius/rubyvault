@@ -12,9 +12,11 @@ module RubyVault
       "#<FileBlocks files=#{@files.size}#{' pending' if changes_pending?}>"
     end
 
-    def initialize(vault_file, rsa_pem)
+    # committed_length: bytes of file blocks that belong to the vault (from the CommitRecord).
+    def initialize(vault_file, rsa_pem, committed_length:)
       @vault_file = vault_file
       @rsa_pem = rsa_pem
+      @committed_length = committed_length
       @files = []
 
       read_files
@@ -49,20 +51,22 @@ module RubyVault
       [@vault_file.size - FILE_BLOCKS_START - @committed_length, 0].max
     end
 
-    # Each block becomes part of the vault only once the committed length is moved past it:
-    #   1. write the block, 2. sync, 3. write the new committed length, 4. sync.
+    # Writes and syncs each new block, then yields it: the caller makes it part of the vault
+    # (CommitRecord#append!). The order is what makes saves crash-safe:
+    #   1. write the block, 2. sync, 3. yield - the commit record is written and synced.
     # If the process dies before step 3, the block is just an uncommitted tail that the
     # next save throws away - the vault itself is never in a broken state.
     def commit_changes!
+      raise ArgumentError, "a block is needed to commit the written file blocks" unless block_given?
+
       discard_uncommitted_tail
 
       @files.select(&:changes_pending?).each do |block|
         block.commit_changes!
         @vault_file.sync
-        write_committed_length(block.offset + block.size)
+        yield block
+        @committed_length = block.offset + block.size
       end
-
-      write_committed_length(@committed_length) if @vault_file.size < FILE_BLOCKS_START
 
       true
     end
@@ -70,7 +74,6 @@ module RubyVault
     private
 
     def read_files
-      @committed_length = read_committed_length
       available = [@vault_file.size - FILE_BLOCKS_START, 0].max
 
       if @committed_length > available
@@ -93,18 +96,6 @@ module RubyVault
       end
 
       @pointer = pos
-    end
-
-    def read_committed_length
-      return 0 if @vault_file.size < FILE_BLOCKS_START # new vault, marker not written yet
-
-      @vault_file.read_uint64_t_from_section(:committed_length)
-    end
-
-    def write_committed_length(length)
-      @vault_file.write_uint64_t_to_section(:committed_length, length)
-      @vault_file.sync
-      @committed_length = length
     end
 
     def discard_uncommitted_tail

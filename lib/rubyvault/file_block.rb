@@ -149,6 +149,10 @@ module RubyVault
       @dirty
     end
 
+    def chain_key
+      keys[:chain]
+    end
+
     # Swallows everything written to it, so verify! can run the decryption without keeping the output.
     class NullOutput
       def write(*data)
@@ -157,7 +161,7 @@ module RubyVault
     end
     private_constant :NullOutput
 
-    # Default inspect would print @keys (raw name/content keys) and the decrypted name.
+    # Default inspect would print @keys (raw name/content/chain keys) and the decrypted name.
     def inspect
       "#<FileBlock offset=#{@offset} size=#{@content_length} mtime=#{@mtime}#{' dirty' if @dirty}#{' damaged' if damaged?}>"
     end
@@ -295,11 +299,12 @@ module RubyVault
       raise IntegrityError, "File key at offset #{@offset} cannot be decrypted with this private key"
     end
 
-    # K -> name key + content key. The info labels are part of the file format.
+    # K -> name key + content key + chain key. The info labels are part of the file format.
     def derive_keys(k)
       {
         name: OpenSSL::KDF.hkdf(k, salt: "", info: "rubyvault v4 name", length: 32, hash: "SHA256"),
-        content: OpenSSL::KDF.hkdf(k, salt: "", info: "rubyvault v4 data", length: 32, hash: "SHA256")
+        content: OpenSSL::KDF.hkdf(k, salt: "", info: "rubyvault v4 data", length: 32, hash: "SHA256"),
+        chain: OpenSSL::KDF.hkdf(k, salt: "", info: "rubyvault v4 chain", length: 32, hash: "SHA256")
       }
     end
 

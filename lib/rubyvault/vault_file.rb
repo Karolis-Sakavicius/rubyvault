@@ -12,6 +12,7 @@ module RubyVault
       metadata: {start: 520, end: 2023},
       chain_head: {start: 2024, end: 2039},
       committed_length: {start: 2040, end: 2047},
+      commit_record: {start: 2024, end: 2047}, # chain head + committed length, written together
       file_blocks: {start: 2048}
     }.freeze
 

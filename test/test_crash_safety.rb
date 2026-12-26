@@ -99,8 +99,8 @@ class TestCrashSafety < VaultTestCase
 
   # Dies right before a block is marked as committed (after it was fully written and synced).
   def crash_when_committing
-    RubyVault::FileBlocks.prepend(Module.new do
-      def write_committed_length(length) = length.positive? ? exit!(9) : super
+    RubyVault::CommitRecord.prepend(Module.new do
+      def append!(_block) = exit!(9)
     end)
   end
 end

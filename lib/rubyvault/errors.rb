@@ -8,6 +8,10 @@ module RubyVault
   class IntegrityError < Error
   end
 
+  # The chain head doesn't match the saved files: one was removed, reordered or replaced.
+  class Tampered < IntegrityError
+  end
+
   class TruncatedBlock < Error
   end
 

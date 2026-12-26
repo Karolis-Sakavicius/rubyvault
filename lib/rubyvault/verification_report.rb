@@ -5,19 +5,37 @@ module RubyVault
   # damaged:           [[file_block, error], ...] for every file that failed
   # uncommitted_bytes: leftovers from an interrupted save (ignored when reading, removed by the
   #                    next save) - informational, not damage
-  VerificationReport = Struct.new(:files_checked, :damaged, :uncommitted_bytes, keyword_init: true) do
+  # chain:             :intact, :tampered or :unverifiable (see CommitRecord#check)
+  # chain_break:       for :unverifiable, the file whose padlocked key can't be read
+  VerificationReport = Struct.new(:files_checked, :damaged, :uncommitted_bytes, :chain, :chain_break,
+                                  keyword_init: true) do
     def ok?
-      damaged.empty?
+      damaged.empty? && chain == :intact
+    end
+
+    def tampered?
+      chain == :tampered
     end
 
     def summary
-      return "All #{pluralize(files_checked, 'file')} intact" if ok?
+      [files_summary, chain_summary].compact.join('; ')
+    end
+
+    private
+
+    def files_summary
+      return "All #{pluralize(files_checked, 'file')} intact" if damaged.empty?
 
       offsets = damaged.map { |file, _error| file.offset }.join(', ')
       "#{damaged.size} of #{pluralize(files_checked, 'file')} damaged (offsets #{offsets})"
     end
 
-    private
+    def chain_summary
+      case chain
+      when :tampered then 'chain broken: files were removed, reordered or replaced'
+      when :unverifiable then "chain can't be checked past the file at offset #{chain_break.offset}"
+      end
+    end
 
     def pluralize(count, word)
       "#{count} #{word}#{'s' unless count == 1}"

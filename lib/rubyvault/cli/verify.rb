@@ -1,7 +1,7 @@
 module RubyVault
   class CLI
     class Verify < Command
-      command 'verify', 'VAULT', "Check every file's key, name and contents. Needs the private key."
+      command 'verify', 'VAULT', "Check every file, and that none was removed or reordered. Needs the private key."
 
       private
 
@@ -29,6 +29,7 @@ module RubyVault
           clear_progress
 
           stdout.puts summary(vault, report)
+          stdout.puts chain_summary(vault, report)
           if report.uncommitted_bytes.positive?
             stdout.puts "Note: #{human_size(report.uncommitted_bytes)} left over from an interrupted save " \
                         '(not part of the vault; removed by the next save).'
@@ -39,10 +40,22 @@ module RubyVault
       end
 
       def summary(vault, report)
-        return "All #{pluralize(report.files_checked, 'file')} intact" if report.ok?
+        return "All #{pluralize(report.files_checked, 'file')} intact" if report.damaged.empty?
 
         numbers = report.damaged.map { |file, _| "##{vault.files.index(file) + 1}" }.join(', ')
         "#{report.damaged.size} of #{pluralize(report.files_checked, 'file')} damaged (#{numbers})"
+      end
+
+      def chain_summary(vault, report)
+        case report.chain
+        when :intact
+          'Chain intact: no saved file was removed, reordered or replaced.'
+        when :tampered
+          'TAMPERED: the chain is broken. Files were removed, reordered or replaced after they were saved.'
+        when :unverifiable
+          "Chain can't be checked: the key of ##{vault.files.index(report.chain_break) + 1} is unreadable, " \
+            "so it can't be confirmed that no file was removed."
+        end
       end
 
       # Verifying a big vault takes a while: show a counter on the terminal (never in pipes or logs).

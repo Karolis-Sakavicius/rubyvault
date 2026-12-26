@@ -92,8 +92,8 @@ class TestVerify < VaultTestCase
     lost = write_file('lost.txt', 'lost' * 100)
 
     in_child_process do
-      RubyVault::FileBlocks.prepend(Module.new do
-        def write_committed_length(length) = length.positive? ? exit!(9) : super
+      RubyVault::CommitRecord.prepend(Module.new do
+        def append!(_block) = exit!(9)
       end)
       add_files(lost)
     end
