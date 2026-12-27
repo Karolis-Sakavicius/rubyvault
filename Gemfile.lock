@@ -1,7 +1,7 @@
 PATH
   remote: .
   specs:
-    rubyvault (0.1.0)
+    rubyvault (0.2.0)
 
 GEM
   remote: https://rubygems.org/
@@ -43,7 +43,7 @@ CHECKSUMS
   pry (0.16.0)
   rake (13.4.2)
   reline (0.6.3)
-  rubyvault (0.1.0)
+  rubyvault (0.2.0)
 
 BUNDLED WITH
   4.0.11
