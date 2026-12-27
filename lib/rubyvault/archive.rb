@@ -2,6 +2,7 @@ require 'openssl'
 require_relative 'vault_file'
 require_relative 'metadata'
 require_relative 'flags'
+require_relative 'key_fingerprint'
 require_relative 'commit_record'
 require_relative 'seal'
 require_relative 'file_blocks'
@@ -35,6 +36,7 @@ module RubyVault
       end
 
       @flags = Flags.new(@vault_file, flags)
+      @key_fingerprint = KeyFingerprint.new(@vault_file, @rsa_pem)
       @metadata = Metadata.new(@rsa_pem, @vault_file)
       @commit_record = CommitRecord.new(@vault_file, origin: (seal if new_vault))
       @file_blocks = FileBlocks.new(@vault_file, @rsa_pem, committed_length: @commit_record.committed_length)
@@ -136,6 +138,10 @@ module RubyVault
       report
     end
 
+    def key_fingerprint
+      @key_fingerprint.to_s
+    end
+
     # Bytes left over from an interrupted save (not part of the vault; removed by the next save).
     def uncommitted_bytes
       @file_blocks.uncommitted_bytes
@@ -146,6 +152,7 @@ module RubyVault
       @vault_file.write_uint8_t_to_section(:version, @version) # RubyVault version
 
       @flags.commit_changes!
+      @key_fingerprint.commit_changes!
       @metadata.commit_changes!
       @commit_record.commit_changes!
       @file_blocks.commit_changes! { |block| @commit_record.append!(block) }

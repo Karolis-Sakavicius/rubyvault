@@ -9,12 +9,15 @@
 # Flags:
 # bit 7 (0x80): encrypted (1 - encrypted, 0 - plaintext)
 # bits 0-6: reserved
+require_relative 'vault_file'
 require_relative 'errors'
 
 module RubyVault
   class Metadata
-    # Metadata section is bytes 520-2023; the rows are followed by a 32-byte HMAC tag.
-    MAX_ROWS_SIZE = 2024 - 520 - 32 # 1472
+    # Metadata section is bytes 552-2023; the rows are followed by a 32-byte HMAC tag, which
+    # covers the whole header up to the end of the rows (bytes 0 ... 551+T).
+    ROWS_START = VaultFile::SECTION_BOUNDARIES[:metadata][:start]
+    MAX_ROWS_SIZE = 2024 - ROWS_START - 32 # 1440
     OAEP_OPTIONS = {
       "rsa_padding_mode" => "oaep",
       "rsa_oaep_md"      => "sha256",
@@ -43,7 +46,7 @@ module RubyVault
       if @rsa_pem.private?
         derive_keys
 
-        region = @vault_file.read_from(:header, 520 + @size)
+        region = @vault_file.read_from(:header, ROWS_START + @size)
         stored = @vault_file.read_from(:metadata, 32, position: @size)
         expected = OpenSSL::HMAC.digest("SHA256", @mac_key, region)
 
@@ -171,7 +174,7 @@ module RubyVault
         meta.delete(:bytes_written)
       end
 
-      region = @vault_file.read_from(:header, 520 + @size)
+      region = @vault_file.read_from(:header, ROWS_START + @size)
       tag = OpenSSL::HMAC.digest("SHA256", @mac_key, region)
       @vault_file.write_to(:metadata, tag, position: @size)
 

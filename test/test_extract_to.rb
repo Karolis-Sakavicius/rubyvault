@@ -93,7 +93,7 @@ class TestExtractTo < VaultTestCase
   end
 
   def test_block_added_with_another_public_key_leaves_nothing_behind
-    add_files(write_file('foreign.txt', 'foreign'), key: OTHER_PUBLIC_KEY)
+    append_foreign_block('foreign.txt', 'foreign')
 
     assert_raises(RubyVault::IntegrityError) { extract_all }
     assert_empty Dir.children(@out)

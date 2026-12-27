@@ -46,7 +46,7 @@ class TestCLICreateAdd < CLITestCase
   def test_create_with_too_much_metadata_leaves_nothing_behind
     rows = 6.times.flat_map { |i| ['--secret-meta', "k#{i}=#{'v' * 255}"] }
 
-    assert_fails(rubyvault('create', @vault_path, '--key', @private_key, *rows), 1, /surpass 1472 bytes/)
+    assert_fails(rubyvault('create', @vault_path, '--key', @private_key, *rows), 1, /surpass 1440 bytes/)
     refute File.exist?(@vault_path)
   end
 
@@ -63,6 +63,14 @@ class TestCLICreateAdd < CLITestCase
       assert_equal %w[a.txt b.txt], archive.files.map(&:name)
       assert_equal 'b', contents_of(archive.files.last)
     end
+  end
+
+  def test_add_refuses_the_public_key_of_another_vault
+    create_vault
+    other = write_file('other.pub', OTHER_PUBLIC_KEY.public_to_pem)
+
+    assert_fails(rubyvault('add', @vault_path, write_file('x.txt', 'x'), '--key', other), 1, /does not belong to this vault/)
+    assert_empty open_vault(&:files)
   end
 
   def test_add_with_a_name

@@ -59,7 +59,7 @@ class TestVerify < VaultTestCase
 
   def test_reports_every_kind_of_damage_and_keeps_going
     add_files(write_file('name.txt', 'n'), write_file('contents.txt', 'c' * 10), write_file('ok1.txt', 'ok'))
-    add_files(write_file('foreign.txt', 'f'), key: OTHER_PUBLIC_KEY)
+    append_foreign_block('foreign.txt', 'f')
     add_files(write_file('ok2.txt', 'ok'))
     name_block, contents_block = block_offsets
     flip_byte(@vault_path, FILE_BLOCKS_START + name_block + NAME_AREA_OFFSET)

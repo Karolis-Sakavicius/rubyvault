@@ -45,7 +45,7 @@ class TestExtractAll < VaultTestCase
 
   def test_damaged_files_are_skipped_and_extraction_continues
     add_files(write_file('contents.txt', 'c' * 10), write_file('ok1.txt', 'ok1'))
-    add_files(write_file('foreign.txt', 'f'), key: OTHER_PUBLIC_KEY)
+    append_foreign_block('foreign.txt', 'f')
     add_files(write_file('ok2.txt', 'ok2'))
     flip_byte(@vault_path, FILE_BLOCKS_START + CONTENTS_OFFSET)
     offsets = block_offsets

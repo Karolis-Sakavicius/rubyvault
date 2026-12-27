@@ -19,6 +19,7 @@ class TestCLIInfoList < CLITestCase
     out = assert_success(rubyvault('info', @vault_path, '--key', @private_key))
 
     assert_match(/^Format: +v4$/, out)
+    assert_match(/^Key: +SHA256:#{OpenSSL::Digest::SHA256.hexdigest(PUBLIC_KEY.public_to_der)}$/, out)
     assert_match(/^Files: +2 \(2\.0 KB of contents\)$/, out)
     assert_match(/^Damaged: +0 /, out)
     assert_match(/^Metadata: +2 rows, 1 encrypted$/, out)
@@ -37,7 +38,7 @@ class TestCLIInfoList < CLITestCase
 
   def test_info_counts_damaged_blocks
     add_files(write_file('a.txt', 'a'))
-    add_files(write_file('foreign.txt', 'f'), key: OTHER_PUBLIC_KEY)
+    append_foreign_block('foreign.txt', 'f')
 
     assert_match(/^Damaged: +1 /, assert_success(rubyvault('info', @vault_path, '--key', @private_key)))
   end
@@ -80,7 +81,7 @@ class TestCLIInfoList < CLITestCase
 
   def test_list_shows_damaged_blocks
     add_files(write_file('a.txt', 'a'))
-    add_files(write_file('foreign.txt', 'f'), key: OTHER_PUBLIC_KEY)
+    append_foreign_block('foreign.txt', 'f')
 
     out = assert_success(rubyvault('list', @vault_path, '--key', @private_key))
 

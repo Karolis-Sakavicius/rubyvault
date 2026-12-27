@@ -8,8 +8,9 @@ module RubyVault
       version: {start: 4, end: 4},
       flags: {start: 5, end: 5},
       metadata_key: {start: 6, end: 517},
-      metadata_length: {start: 518, end: 519},
-      metadata: {start: 520, end: 2023},
+      key_fingerprint: {start: 518, end: 549},
+      metadata_length: {start: 550, end: 551},
+      metadata: {start: 552, end: 2023},
       chain_head: {start: 2024, end: 2039},
       committed_length: {start: 2040, end: 2047},
       commit_record: {start: 2024, end: 2047}, # chain head + committed length, written together

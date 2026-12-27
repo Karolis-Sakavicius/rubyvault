@@ -58,6 +58,26 @@ class VaultTestCase < Minitest::Test
     end
   end
 
+  # A block whose K is padlocked with another key. RubyVault refuses to add files with the wrong
+  # key (the key fingerprint), so this copies one in from another vault, the way a buggy or
+  # malicious writer could. The chain head isn't updated: such a writer can't know the right one.
+  def append_foreign_block(name, contents, vault_path: @vault_path)
+    other_vault = path("foreign-#{name}.rvault")
+    RubyVault::Archive.open(other_vault, rsa_pem: OTHER_PRIVATE_KEY) do |archive|
+      archive.add_file(write_file(name, contents))
+      archive.save!
+    end
+    block = File.binread(other_vault, nil, FILE_BLOCKS_START)
+    length = committed_length(vault_path)
+
+    File.open(vault_path, 'r+b') do |file|
+      file.pos = FILE_BLOCKS_START + length
+      file.write(block)
+      file.pos = COMMITTED_LENGTH_START
+      file.write([length + block.bytesize].pack('Q<'))
+    end
+  end
+
   def open_vault(key = PRIVATE_KEY, vault_path = @vault_path, lock_timeout: nil, &block)
     RubyVault::Archive.open(vault_path, rsa_pem: key, lock_timeout: lock_timeout, &block)
   end

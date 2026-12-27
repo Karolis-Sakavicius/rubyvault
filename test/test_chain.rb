@@ -209,7 +209,7 @@ class TestChain < VaultTestCase
 
   def test_file_added_with_another_key_makes_the_chain_unverifiable
     add_files(write_file('a.txt', 'a'))
-    add_files(write_file('foreign.txt', 'f'), key: OTHER_PUBLIC_KEY)
+    append_foreign_block('foreign.txt', 'f')
 
     assert_chain :unverifiable
   end

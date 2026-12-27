@@ -31,14 +31,14 @@ module RubyVault
   end
 
   class WrongKey < Error
-    def initialize(msg = "This private key does not belong to this vault (or the vault's key area is damaged).")
+    def initialize(msg = "This key does not belong to this vault (or the vault's key area is damaged).")
       super
     end
   end
 
   class MetadataFull < Error
     def initialize
-      super("Metadata contents surpass 1472 bytes limit.")
+      super("Metadata contents surpass 1440 bytes limit.")
     end
   end
 

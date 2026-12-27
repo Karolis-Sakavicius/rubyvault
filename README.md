@@ -13,6 +13,7 @@ It's a hobby project. The file format (v4) may still change in incompatible ways
 * Vault metadata (rows such as a title) can be encrypted or plaintext. All metadata is authenticated with HMAC-SHA256.
 * Any change to a file's name, size, mtime or contents is detected.
 * **Removed, reordered or swapped files are detected** by `verify`, even though writers only have the public key. So is replacing the whole vault with another one: every vault's chain starts at a **seal** only the owner's private key can compute (see [the seal](#the-seal)).
+* **The wrong key is refused.** The vault stores a fingerprint of its public key, so a key of another vault can't open it, and can't add files the owner could never read.
 * No limit on the number of files. Files are streamed in 1 MB chunks, so large files don't need to fit in memory.
 * **Crash-safe appends:** a save interrupted at any point (crash, `kill -9`, power cut) never leaves a vault that can't be opened.
 * **Safe for concurrent use:** processes and threads adding to the same vault wait for each other, with an optional timeout.
@@ -295,13 +296,13 @@ Every vault-specific error inherits from `RubyVault::Error`, so `rescue RubyVaul
 | Error | When |
 |---|---|
 | `NoPrivateKey` | Creating a vault, adding metadata or extracting with only the public key |
-| `WrongKey` | The private key doesn't belong to this vault (or the vault's key area is damaged) |
+| `WrongKey` | The key (public or private) doesn't belong to this vault, or the vault's key area is damaged |
 | `IntegrityError` | Metadata, a name or contents failed authentication; a block has no valid signature |
 | `Tampered` | `verify!` found that saved files were removed, reordered or replaced (a subclass of `IntegrityError`) |
 | `TruncatedBlock` | Committed data is missing from the end of the vault |
 | `SignatureMismatchError` | The file isn't a RubyVault vault |
 | `UnsupportedVersion` | The vault uses a different format version |
-| `MetadataFull` | Metadata rows would exceed 1,472 bytes |
+| `MetadataFull` | Metadata rows would exceed 1,440 bytes |
 | `NotCommitted` | Extracting a file that was added but not saved yet |
 | `LockTimeout` | `lock_timeout` ran out while another `Archive` had the vault open |
 
@@ -320,7 +321,7 @@ Invalid arguments (bad names, non-files, a key that isn't 4096 bits, a bad `lock
 
 * **Going back to an older copy.** An older copy of the vault is a perfectly valid vault. Anyone who has one can hand it back instead of the current one: the writer of the newest file (who had the vault just before adding it), backups, sync services' version history. Nothing inside a single file can tell "older" from "newer with files removed".
 * **Removing files, loudly.** Deleting the vault, or damaging a file's padlocked key, is always possible. `verify` then reports the chain as unverifiable instead of intact.
-* **Adding junk.** Anyone with the public key can add files, including garbage. Files added with a *different* public key show up as damaged, and the chain can't be checked past them.
+* **Adding junk.** Anyone with the public key can add files, including garbage. RubyVault refuses to open a vault with a *different* key (see the key fingerprint), but a block padlocked with another key could still be written by other software. It shows up as damaged, and the chain can't be checked past it.
 * **Damage from crashes during metadata edits.** Metadata edits (private key only) overwrite the header in place. A crash in the middle of one can leave a vault whose metadata fails authentication. Adding files is crash-safe; editing metadata isn't yet.
 
 ## File format (v4)
@@ -335,14 +336,17 @@ All integers are little-endian. The vault is a 2,048-byte header followed by fil
 | 4 | 1 | format version | `4` |
 | 5 | 1 | flags | reserved, `0`. Written only when the vault is created |
 | 6 | 512 | padlocked metadata key M | RSA-OAEP-SHA256 |
-| 518 | 2 | metadata length T | `S<` |
-| 520 | T | metadata rows | see below |
-| 520+T | 32 | metadata tag | HMAC-SHA256 over bytes 0 … 519+T |
+| 518 | 32 | key fingerprint | SHA-256 of the public key (DER SubjectPublicKeyInfo) |
+| 550 | 2 | metadata length T | `S<` |
+| 552 | T | metadata rows | see below |
+| 552+T | 32 | metadata tag | HMAC-SHA256 over bytes 0 … 551+T |
 | 2024 | 16 | chain head H | see below |
 | 2040 | 8 | committed length | `Q<`, bytes of file blocks that belong to the vault |
 | 2048 | | file blocks | |
 
-Metadata rows and their tag must fit before byte 2024, so the rows can take at most **1,472 bytes**. Each row is:
+**The key fingerprint** is checked every time the vault is opened, with either key: a key of another vault raises `WrongKey` before anything is read or written. Without it, a server configured with the wrong public key would keep adding files that you could never open. It's the same value as `openssl pkey -pubin -in vault.pub -outform DER | sha256sum`, and `rubyvault info` shows it.
+
+Metadata rows and their tag must fit before byte 2024, so the rows can take at most **1,440 bytes**. Each row is:
 
 | Size | Field |
 |---|---|
@@ -431,7 +435,6 @@ The test suite covers:
 
 * `--json` output for `list` and `verify`.
 * Crash-safe metadata edits.
-* Store a public key fingerprint, so files added with the wrong key are refused instead of ending up damaged.
 * Recovering the rest of the vault after structural damage to a block.
 
 ## License

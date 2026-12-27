@@ -149,7 +149,7 @@ class TestFileBlock < VaultTestCase
 
   def test_block_added_with_another_public_key_is_damaged
     add_files(write_file('mine.txt', 'mine'))
-    add_files(write_file('foreign.txt', 'foreign'), key: OTHER_PUBLIC_KEY)
+    append_foreign_block('foreign.txt', 'foreign')
     add_files(write_file('later.txt', 'later'))
 
     open_vault do |archive|
