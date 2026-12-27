@@ -49,7 +49,12 @@ module RubyVault
       def chain_summary(vault, report)
         case report.chain
         when :intact
-          'Chain intact: no saved file was removed, reordered or replaced.'
+          if report.sealed
+            'Sealed and intact: no saved file was removed, reordered or replaced.'
+          else
+            "Chain intact, but the vault isn't sealed: no saved file was removed, but it can't be confirmed " \
+              'that you created it. RubyVault seals every vault it creates.'
+          end
         when :tampered
           'TAMPERED: the chain is broken. Files were removed, reordered or replaced after they were saved.'
         when :unverifiable

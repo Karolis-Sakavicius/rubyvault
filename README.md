@@ -12,7 +12,7 @@ It's a hobby project. The file format (v4) may still change in incompatible ways
 * File names are encrypted too, and padded so their length doesn't show.
 * Vault metadata (rows such as a title) can be encrypted or plaintext. All metadata is authenticated with HMAC-SHA256.
 * Any change to a file's name, size, mtime or contents is detected.
-* **Removed, reordered or swapped files are detected** by `verify`, even though writers only have the public key (see [the chain head](#the-chain-head)).
+* **Removed, reordered or swapped files are detected** by `verify`, even though writers only have the public key. So is replacing the whole vault with another one: every vault is **sealed** with the owner's key when it's created (see [the chain head](#the-chain-head)).
 * No limit on the number of files. Files are streamed in 1 MB chunks, so large files don't need to fit in memory.
 * **Crash-safe appends:** a save interrupted at any point (crash, `kill -9`, power cut) never leaves a vault that can't be opened.
 * **Safe for concurrent use:** processes and threads adding to the same vault wait for each other, with an optional timeout.
@@ -174,6 +174,7 @@ RubyVault::Archive.open("photos.rvault", rsa_pem: private_key) do |vault|
   report.summary            # => "1 of 214 files damaged (offsets 7688)"
   report.damaged            # => [[file, #<RubyVault::IntegrityError: Contents at offset 7688 failed authentication>]]
   report.chain              # => :intact, :tampered or :unverifiable
+  report.sealed             # => true - the chain was checked against the owner's seal
   report.uncommitted_bytes  # => 0 - leftovers from an interrupted save, not damage
 
   vault.verify!             # same, but raises Tampered if the chain is broken,
@@ -184,11 +185,13 @@ end
 
 The chain result is one of:
 
-* `:intact`: every saved file is still there, in its original order.
+* `:intact`: every saved file is still there, in its original order. For a sealed vault, this also means the vault was created with your private key.
 * `:tampered`: a saved file was removed, moved or replaced (or the chain head was changed). `ok?` is false and `tampered?` is true.
 * `:unverifiable`: some file's padlocked key can't be read, so the check can't get past it (`report.chain_break` is that file). The other files are still readable, but it can't be confirmed that nothing was removed. An accident and an attack look the same here.
 
 Damaged *contents* don't affect the chain: the key is still readable, so the check still works.
+
+`vault.sealed?` (readable with either key) tells whether the vault is sealed. Every vault RubyVault creates is. An **unsealed** vault, with an intact chain, still proves that no saved file was removed, but not who made the vault, so `report.summary` adds "not sealed" and the CLI prints a warning. It still counts as `ok?`.
 
 The metadata needs no separate check: it's verified every time the vault is opened with the private key.
 
@@ -274,6 +277,10 @@ $ rubyvault verify photos.rvault --key vault.key
   DAMAGED  #3 [DAMAGED]: File key at offset 7688 cannot be decrypted with this private key
 1 of 3 files damaged (#3)
 Chain can't be checked: the key of #3 is unreadable, so it can't be confirmed that no file was removed.
+
+$ rubyvault verify photos.rvault --key vault.key
+All 3 files intact
+Sealed and intact: no saved file was removed, reordered or replaced.
 ```
 
 * **Keys:** `--key PATH`, or set `RUBYVAULT_KEY`. Passphrase-protected private keys are asked for on the terminal. For scripts, set `RUBYVAULT_PASSPHRASE` (keep in mind that other programs running as you can read environment variables).
@@ -305,7 +312,7 @@ Invalid arguments (bad names, non-files, a key that isn't 4096 bits, a bad `lock
 
 ## Security model
 
-**What it protects against:** someone who gets the vault file, or the server with the public key, **can't read** file contents, file names or encrypted metadata, and **can't change** existing ones without it being detected. They also **can't remove, reorder or replace** saved files without `verify` noticing.
+**What it protects against:** someone who gets the vault file, or the server with the public key, **can't read** file contents, file names or encrypted metadata, and **can't change** existing ones without it being detected. They also **can't remove, reorder or replace** saved files, or swap in a whole different vault, without `verify` noticing.
 
 **What it doesn't hide:** anyone with the vault file can see:
 
@@ -315,7 +322,6 @@ Invalid arguments (bad names, non-files, a key that isn't 4096 bits, a bad `lock
 **What it doesn't prevent:**
 
 * **Going back to an older copy.** An older copy of the vault is a perfectly valid vault. Anyone who has one can hand it back instead of the current one: the writer of the newest file (who had the vault just before adding it), backups, sync services' version history. Nothing inside a single file can tell "older" from "newer with files removed".
-* **Replacing the whole vault.** Someone can build a new vault with the same public key and their own files. Its chain is intact, because they made it themselves. Sealing vaults with the owner's key, to catch this, is on the TODO list.
 * **Removing files, loudly.** Deleting the vault, or damaging a file's padlocked key, is always possible. `verify` then reports the chain as unverifiable instead of intact.
 * **Adding junk.** Anyone with the public key can add files, including garbage. Files added with a *different* public key show up as damaged, and the chain can't be checked past them.
 * **Damage from crashes during metadata edits.** Metadata edits (private key only) overwrite the header in place. A crash in the middle of one can leave a vault whose metadata fails authentication. Adding files is crash-safe; editing metadata isn't yet.
@@ -330,7 +336,7 @@ All integers are little-endian. The vault is a 2,048-byte header followed by fil
 |---|---|---|---|
 | 0 | 4 | signature | `0A 44 7B 22` |
 | 4 | 1 | format version | `4` |
-| 5 | 1 | flags | reserved, `0` |
+| 5 | 1 | flags | bit 0 (`0x01`) = sealed; bits 1–7 reserved, `0`. Written only when the vault is created |
 | 6 | 512 | padlocked metadata key M | RSA-OAEP-SHA256 |
 | 518 | 2 | metadata length T | `S<` |
 | 520 | T | metadata rows | see below |
@@ -361,7 +367,7 @@ Encrypted keys and values use AES-256-CTR with a zero IV, as one continuous keys
 Every save wraps the chain head once per new block, using a key derived from that block's own K:
 
 ```
-H(0) = 16 zero bytes
+H(0) = the seal (sealed vaults), or 16 zero bytes (unsealed)
 H(n) = AES-256(chain_key of block n, H(n-1))    # one block, raw AES (ECB, no padding)
 chain_key = HKDF-SHA256(K, info: "rubyvault v4 chain")
 ```
@@ -369,6 +375,20 @@ chain_key = HKDF-SHA256(K, info: "rubyvault v4 chain")
 Only the newest H is stored. Wrapping needs only the current head and the new block's K, so writers with only the public key can do it. Checking needs every block's K, so it needs the private key: `verify` unwraps H with each block's chain key, newest block first, and expects to end up at H(0).
 
 Removing the newest block would mean storing the previous head, `AES⁻¹(chain_key, H)`, and the newest block's K is padlocked. Removing, moving or swapping a block anywhere else would need the keys of every block after it. Either way, the unwrapping no longer ends at H(0).
+
+### The seal
+
+A sealed vault (flags bit 0) starts its chain at a value only the owner can compute:
+
+```
+vault_id = SHA-256(header bytes 6–517)             # the padlocked metadata key: random, unique per vault
+seal_key = HKDF-SHA256(d, info: "rubyvault v4 seal")  # d: the RSA private exponent, big-endian bytes
+H(0)     = HMAC-SHA256(seal_key, vault_id)[0, 16]
+```
+
+So nothing extra is stored, and the seal is the same however the private key file is stored. Someone without the private key who builds a new chain, on a new vault or on this vault's header, can only guess H(0), and `verify` reports the chain as tampered. The flag itself is covered by the metadata tag, so it can't be cleared either. An empty sealed vault's head is the seal itself, so anyone holding a copy of the empty vault can add their own files to that copy and hand it back. That's the [older-copy limit](#security-model), not a way around the seal.
+
+Creating a vault needs the private key, so every vault RubyVault creates is sealed.
 
 ### File block
 
@@ -415,9 +435,7 @@ The test suite covers:
 * `--json` output for `list` and `verify`.
 * Crash-safe metadata edits.
 * Store a public key fingerprint, so files added with the wrong key are refused instead of ending up damaged.
-* Seal vaults with the owner's key, so that a whole vault can't be replaced with a fake one.
 * Recovering the rest of the vault after structural damage to a block.
-* Real flags.
 
 ## License
 

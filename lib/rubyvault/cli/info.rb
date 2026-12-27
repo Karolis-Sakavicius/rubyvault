@@ -19,6 +19,7 @@ module RubyVault
           print_table([
             ['Vault:', "#{path} (#{human_size(File.size(path))})"],
             ['Format:', "v#{vault.version}"],
+            ['Sealed:', vault.sealed? ? "yes (checked by 'rubyvault verify')" : 'no'],
             ['Files:', "#{files.size} (#{human_size(files.sum(&:content_length))} of contents)"],
             ['Damaged:', damaged_text(files)],
             ['Metadata:', "#{pluralize(metadata.size, 'row')}, #{metadata.count { |row| row[:encrypted] }} encrypted"],

@@ -19,6 +19,7 @@ class TestCLIInfoList < CLITestCase
     out = assert_success(rubyvault('info', @vault_path, '--key', @private_key))
 
     assert_match(/^Format: +v4$/, out)
+    assert_match(/^Sealed: +yes \(checked by 'rubyvault verify'\)$/, out)
     assert_match(/^Files: +2 \(2\.0 KB of contents\)$/, out)
     assert_match(/^Damaged: +0 /, out)
     assert_match(/^Metadata: +2 rows, 1 encrypted$/, out)
@@ -30,9 +31,17 @@ class TestCLIInfoList < CLITestCase
   def test_info_with_public_key
     out = assert_success(rubyvault('info', @vault_path, '--key', @public_key))
 
+    assert_match(/^Sealed: +yes/, out)
     assert_match(/^Damaged: +unknown - needs the private key$/, out)
     assert_match(/^  title = Photos$/, out)
     assert_match(/^  \[ENCRYPTED\] = \[ENCRYPTED\]  \(encrypted\)$/, out)
+  end
+
+  def test_info_shows_an_unsealed_vault
+    unsealed = path('unsealed.rvault')
+    create_unsealed_vault(vault_path: unsealed)
+
+    assert_match(/^Sealed: +no$/, assert_success(rubyvault('info', unsealed, '--key', @public_key)))
   end
 
   def test_info_counts_damaged_blocks

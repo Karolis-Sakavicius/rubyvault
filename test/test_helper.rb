@@ -76,6 +76,27 @@ class VaultTestCase < Minitest::Test
     File.binwrite(file, data)
   end
 
+  # RubyVault itself only creates sealed vaults. This makes the kind of unsealed vault another
+  # program could write (flags 0, chain starting at zeros), in a child process so the patch
+  # doesn't leak into other tests.
+  def create_unsealed_vault(*files, vault_path: @vault_path)
+    status = in_child_process do
+      RubyVault::Flags.prepend(Module.new do
+        def initialize(*)
+          super
+          @value = 0
+        end
+      end)
+      create_vault(vault_path) { |archive| files.each { |file| archive.add_file(file) } }
+    end
+    raise "creating the unsealed vault failed (status #{status})" unless status.zero?
+  end
+
+  # The owner's seal of a vault (H(0) of its chain), computed independently of Archive.
+  def seal_of(vault_path = @vault_path, key: PRIVATE_KEY)
+    RubyVault::Seal.origin(key, OpenSSL::Digest::SHA256.digest(File.binread(vault_path, 512, 6)))
+  end
+
   def committed_length(vault_path = @vault_path)
     File.open(vault_path, 'rb') do |file|
       file.pos = COMMITTED_LENGTH_START

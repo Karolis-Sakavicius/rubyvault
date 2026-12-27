@@ -7,7 +7,9 @@ module RubyVault
   #                    next save) - informational, not damage
   # chain:             :intact, :tampered or :unverifiable (see CommitRecord#check)
   # chain_break:       for :unverifiable, the file whose padlocked key can't be read
-  VerificationReport = Struct.new(:files_checked, :damaged, :uncommitted_bytes, :chain, :chain_break,
+  # sealed:            whether the chain was checked against the owner's seal. An intact but
+  #                    unsealed chain proves no file was removed, but not who made the vault.
+  VerificationReport = Struct.new(:files_checked, :damaged, :uncommitted_bytes, :chain, :chain_break, :sealed,
                                   keyword_init: true) do
     def ok?
       damaged.empty? && chain == :intact
@@ -32,6 +34,7 @@ module RubyVault
 
     def chain_summary
       case chain
+      when :intact then 'not sealed' unless sealed
       when :tampered then 'chain broken: files were removed, reordered or replaced'
       when :unverifiable then "chain can't be checked past the file at offset #{chain_break.offset}"
       end

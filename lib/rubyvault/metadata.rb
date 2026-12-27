@@ -132,6 +132,12 @@ module RubyVault
       @metadata
     end
 
+    # Identifies the vault for its seal: SHA-256 of the padlocked metadata key (header bytes
+    # 6-517), which is random and unique per vault. Readable with either key.
+    def vault_id
+      OpenSSL::Digest::SHA256.digest(@metadata_key_enc)
+    end
+
     # Default inspect would print @enc_key, @mac_key and decrypted values.
     def inspect
       "#<Metadata rows=#{@metadata.size}#{' pending' if changes_pending?}>"

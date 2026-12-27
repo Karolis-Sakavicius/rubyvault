@@ -44,7 +44,7 @@ class TestMetadata < VaultTestCase
     create_vault { |archive| fill_metadata(archive, 1472) }
 
     assert_equal 1472, rows(PRIVATE_KEY).sum { |key, value, _| 3 + key.bytesize + value.bytesize }
-    assert_equal "\0" * 16, File.binread(@vault_path, 16, 2024), 'metadata must not overwrite the chain head'
+    assert_equal seal_of, File.binread(@vault_path, 16, 2024), 'metadata must not overwrite the chain head'
     assert_equal 0, committed_length, 'metadata must not overwrite the commit marker'
   end
 

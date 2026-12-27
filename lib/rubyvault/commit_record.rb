@@ -21,11 +21,13 @@ module RubyVault
       "#<CommitRecord committed_length=#{@committed_length}>"
     end
 
-    def initialize(vault_file)
+    # origin: H(0) of a new vault's chain - the seal, or Chain::ORIGIN for an unsealed vault.
+    # Ignored for an existing vault, whose head is read from the file.
+    def initialize(vault_file, origin: Chain::ORIGIN)
       @vault_file = vault_file
 
       if new_vault?
-        @chain_head = Chain::ORIGIN
+        @chain_head = origin
         @committed_length = 0
       else
         @chain_head = @vault_file.read_from(:chain_head, Chain::SIZE)

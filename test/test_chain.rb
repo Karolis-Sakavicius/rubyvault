@@ -36,8 +36,8 @@ class TestChain < VaultTestCase
 
   # --- writing ---------------------------------------------------------------------------
 
-  def test_new_vault_starts_at_the_origin
-    assert_equal RubyVault::Chain::ORIGIN, chain_head
+  def test_new_vault_starts_at_the_seal
+    assert_equal seal_of, chain_head
     assert_equal :intact, open_vault(&:verify).chain
   end
 
@@ -53,7 +53,7 @@ class TestChain < VaultTestCase
     open_vault do |archive|
       head = heads.last
       archive.files.reverse_each { |file| head = RubyVault::Chain.unwrap(file.chain_key, head) }
-      assert_equal RubyVault::Chain::ORIGIN, head
+      assert_equal seal_of, head
     end
   end
 

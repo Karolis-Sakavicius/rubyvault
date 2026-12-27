@@ -3,7 +3,7 @@
 require_relative 'cli_test_case'
 
 class TestCLIExtractVerify < CLITestCase
-  CHAIN_INTACT = 'Chain intact: no saved file was removed, reordered or replaced.'
+  CHAIN_INTACT = 'Sealed and intact: no saved file was removed, reordered or replaced.'
 
   def setup
     super
@@ -124,6 +124,17 @@ class TestCLIExtractVerify < CLITestCase
     assert_equal 1, status
     assert_equal "Chain can't be checked: the key of #2 is unreadable, so it can't be confirmed that no file was removed.",
                  out.lines.last.chomp
+  end
+
+  def test_verify_warns_about_an_unsealed_vault
+    unsealed = path('unsealed.rvault')
+    create_unsealed_vault(write_file('x.txt', 'x'), vault_path: unsealed)
+
+    out = assert_success(rubyvault('verify', unsealed, '--key', @private_key))
+
+    assert_equal ['All 1 file intact',
+                  "Chain intact, but the vault isn't sealed: no saved file was removed, but it can't be confirmed " \
+                  'that you created it. RubyVault seals every vault it creates.'], out.lines.map(&:chomp)
   end
 
   def test_verify_needs_the_private_key
