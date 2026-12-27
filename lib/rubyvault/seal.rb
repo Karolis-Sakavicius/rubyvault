@@ -3,7 +3,7 @@ require_relative 'chain'
 require_relative 'errors'
 
 module RubyVault
-  # The owner's seal: H(0) of a sealed vault's chain, computed from the private key and the
+  # The owner's seal: H(0) of every vault's chain, computed from the private key and the
   # vault's ID, so nothing extra has to be stored or kept.
   #
   #   seal_key = HKDF-SHA256(d, info: "rubyvault v4 seal")   # d: the RSA private exponent

@@ -28,7 +28,7 @@ class TestChain < VaultTestCase
   def test_layers_do_not_commute
     a = OpenSSL::Random.random_bytes(32)
     b = OpenSSL::Random.random_bytes(32)
-    origin = RubyVault::Chain::ORIGIN
+    origin = OpenSSL::Random.random_bytes(16)
 
     refute_equal RubyVault::Chain.wrap(b, RubyVault::Chain.wrap(a, origin)),
                  RubyVault::Chain.wrap(a, RubyVault::Chain.wrap(b, origin))
@@ -175,7 +175,8 @@ class TestChain < VaultTestCase
 
     error = assert_raises(RubyVault::Tampered) { open_vault(&:verify!) }
     assert_kind_of RubyVault::IntegrityError, error, 'existing rescue IntegrityError code still catches it'
-    assert_equal 'All 1 file intact; chain broken: files were removed, reordered or replaced', error.message
+    assert_equal 'All 1 file intact; chain broken: files were removed, reordered or replaced, ' \
+                 'or the vault was not created with this key', error.message
   end
 
   # --- damage ----------------------------------------------------------------------------

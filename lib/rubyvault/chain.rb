@@ -3,7 +3,7 @@ require 'openssl'
 module RubyVault
   # The chain head: 16 bytes in the header (2024-2039) that every save re-wraps once per new block:
   #
-  #   H(0) = ORIGIN
+  #   H(0) = the owner's seal (see Seal)
   #   H(n) = AES-256(chain key of block n, H(n-1))
   #
   # Only the newest value is stored. Wrapping needs nothing but the current head and the new
@@ -14,7 +14,6 @@ module RubyVault
   # AES-256-ECB is used on exactly one 16-byte block, which makes it the raw AES permutation.
   module Chain
     SIZE = 16
-    ORIGIN = ("\0" * SIZE).b.freeze # H(0) of an unsealed vault
 
     class << self
       def wrap(chain_key, head)

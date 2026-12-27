@@ -2,10 +2,9 @@
 
 require_relative 'test_helper'
 
-# Every vault RubyVault creates is sealed: its chain starts at a value only the private key can
-# compute, so a whole replacement vault - with a chain its maker built from scratch - is caught.
+# Every vault's chain starts at the owner's seal, a value only the private key can compute, so a
+# whole replacement vault - with a chain its maker built from scratch - is caught.
 class TestSeal < VaultTestCase
-  FLAGS_POSITION = RubyVault::VaultFile::SECTION_BOUNDARIES[:flags][:start]
   CHAIN_HEAD_START = RubyVault::VaultFile::SECTION_BOUNDARIES[:chain_head][:start]
 
   def setup
@@ -13,11 +12,8 @@ class TestSeal < VaultTestCase
     create_vault
   end
 
-  def test_new_vaults_are_sealed
-    assert_equal RubyVault::Flags::SEALED, File.binread(@vault_path, 1, FLAGS_POSITION).ord
+  def test_a_new_vault_starts_at_the_seal
     assert_equal seal_of, File.binread(@vault_path, 16, CHAIN_HEAD_START), 'an empty vault\'s head is the seal'
-    assert open_vault(&:sealed?)
-    assert open_vault(PUBLIC_KEY, &:sealed?), 'the flag is readable with the public key'
   end
 
   def test_verify_checks_against_the_seal
@@ -25,7 +21,6 @@ class TestSeal < VaultTestCase
 
     report = open_vault(&:verify)
 
-    assert report.sealed
     assert_equal :intact, report.chain
     assert report.ok?
     assert_equal 'All 2 files intact', report.summary
@@ -52,16 +47,6 @@ class TestSeal < VaultTestCase
     assert_equal seal_of, seal_of(key: reloaded)
   end
 
-  # Flags are covered by the metadata tag: if a save with only the public key rewrote them,
-  # the vault would no longer open with the private key.
-  def test_saves_with_the_public_key_leave_the_flags_alone
-    add_files(write_file('a.txt', 'a'))
-    add_files(write_file('b.txt', 'b'), key: PUBLIC_KEY)
-
-    assert_equal RubyVault::Flags::SEALED, File.binread(@vault_path, 1, FLAGS_POSITION).ord
-    assert_equal :intact, open_vault(&:verify).chain
-  end
-
   # --- replacement vaults -------------------------------------------------------------------
 
   def test_a_new_chain_on_the_real_header_is_detected
@@ -75,48 +60,17 @@ class TestSeal < VaultTestCase
     assert report.tampered?
   end
 
-  def test_a_new_chain_starting_at_zeros_is_detected
+  # A chain starting at zeros is what an unsealed vault - if anything made one - would look like.
+  def test_a_chain_starting_at_zeros_is_tampered
     add_files(write_file('a.txt', 'a'))
 
-    restart_chain(RubyVault::Chain::ORIGIN) # pretending to be unsealed doesn't help: the flag says sealed
+    restart_chain("\0" * 16)
     add_files(write_file('evil.txt', 'evil'), key: PUBLIC_KEY)
 
-    assert_equal :tampered, open_vault(&:verify).chain
-  end
-
-  def test_clearing_the_sealed_flag_breaks_the_metadata_tag
-    flip_byte(@vault_path, FLAGS_POSITION)
-
-    assert_raises(RubyVault::IntegrityError) { open_vault }
-  end
-
-  # --- unsealed vaults ------------------------------------------------------------------------
-
-  def test_unsealed_vaults_still_check_the_chain
-    create_unsealed_vault(write_file('a.txt', 'a'), vault_path: path('unsealed.rvault'))
-    add_files(write_file('b.txt', 'b'), vault_path: path('unsealed.rvault'))
-
-    report = open_vault(PRIVATE_KEY, path('unsealed.rvault'), &:verify)
-
-    refute report.sealed
-    assert_equal :intact, report.chain
-    assert report.ok?, 'unsealed is a warning, not a failure'
-    assert_equal 'All 2 files intact; not sealed', report.summary
-    refute open_vault(PUBLIC_KEY, path('unsealed.rvault'), &:sealed?)
-  end
-
-  def test_unsealed_vaults_still_detect_removal
-    unsealed = path('unsealed.rvault')
-    create_unsealed_vault(write_file('a.txt', 'a'), write_file('b.txt', 'b'), vault_path: unsealed)
-    last = block_offsets(unsealed).last
-
-    File.truncate(unsealed, FILE_BLOCKS_START + last)
-    File.open(unsealed, 'r+b') do |file|
-      file.pos = COMMITTED_LENGTH_START
-      file.write([last].pack('Q<'))
-    end
-
-    assert_equal :tampered, open_vault(PRIVATE_KEY, unsealed, &:verify).chain
+    report = open_vault(&:verify)
+    assert_equal :tampered, report.chain
+    assert_equal 'All 1 file intact; chain broken: files were removed, reordered or replaced, ' \
+                 'or the vault was not created with this key', report.summary
   end
 
   private

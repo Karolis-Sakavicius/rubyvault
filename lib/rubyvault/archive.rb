@@ -36,7 +36,7 @@ module RubyVault
 
       @flags = Flags.new(@vault_file, flags)
       @metadata = Metadata.new(@rsa_pem, @vault_file)
-      @commit_record = CommitRecord.new(@vault_file, origin: new_vault ? chain_origin : Chain::ORIGIN)
+      @commit_record = CommitRecord.new(@vault_file, origin: (seal if new_vault))
       @file_blocks = FileBlocks.new(@vault_file, @rsa_pem, committed_length: @commit_record.committed_length)
     rescue
       @vault_file&.close
@@ -84,15 +84,14 @@ module RubyVault
         yield file, error if block_given?
       end
 
-      chain, chain_break = @commit_record.check(saved_files, origin: chain_origin)
+      chain, chain_break = @commit_record.check(saved_files, origin: seal)
 
       VerificationReport.new(
         files_checked: saved_files.size,
         damaged: damaged,
         uncommitted_bytes: @file_blocks.uncommitted_bytes,
         chain: chain,
-        chain_break: chain_break,
-        sealed: sealed?
+        chain_break: chain_break
       )
     end
 
@@ -137,12 +136,6 @@ module RubyVault
       report
     end
 
-    # Whether the vault's chain starts at the owner's seal. Every vault RubyVault creates is
-    # sealed. Readable with either key, but only verify (private key) checks the seal itself.
-    def sealed?
-      @flags.sealed?
-    end
-
     # Bytes left over from an interrupted save (not part of the vault; removed by the next save).
     def uncommitted_bytes
       @file_blocks.uncommitted_bytes
@@ -164,9 +157,9 @@ module RubyVault
       @vault_file.close
     end
 
-    # H(0) of the chain: the seal, or zeros for an unsealed vault. The seal needs the private key.
-    private def chain_origin
-      sealed? ? Seal.origin(@rsa_pem, @metadata.vault_id) : Chain::ORIGIN
+    # H(0) of the chain: the owner's seal. Needs the private key.
+    private def seal
+      Seal.origin(@rsa_pem, @metadata.vault_id)
     end
 
     private def saved_files

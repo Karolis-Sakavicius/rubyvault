@@ -21,12 +21,14 @@ module RubyVault
       "#<CommitRecord committed_length=#{@committed_length}>"
     end
 
-    # origin: H(0) of a new vault's chain - the seal, or Chain::ORIGIN for an unsealed vault.
-    # Ignored for an existing vault, whose head is read from the file.
-    def initialize(vault_file, origin: Chain::ORIGIN)
+    # origin: H(0) of a new vault's chain, the owner's seal. Only needed for a new vault: an
+    # existing vault's head is read from the file.
+    def initialize(vault_file, origin: nil)
       @vault_file = vault_file
 
       if new_vault?
+        raise ArgumentError, "a new vault needs the chain origin (the seal)" if origin.nil?
+
         @chain_head = origin
         @committed_length = 0
       else
@@ -48,11 +50,13 @@ module RubyVault
     end
 
     # Unwraps the chain head through blocks (the saved blocks, in vault order), newest first,
-    # and compares the result with origin. Needs the private key. Returns [result, block]:
+    # and compares the result with origin (the owner's seal). Needs the private key.
+    # Returns [result, block]:
     #   [:intact, nil]          - no saved block was removed, reordered or replaced
-    #   [:tampered, nil]        - the head doesn't unwrap to origin
+    #   [:tampered, nil]        - the head doesn't unwrap to origin: blocks were removed, reordered
+    #                             or replaced, or the vault wasn't created with this key
     #   [:unverifiable, block]  - block's padlocked K can't be read, so the check stops there
-    def check(blocks, origin: Chain::ORIGIN)
+    def check(blocks, origin:)
       head = @chain_head
 
       blocks.reverse_each do |block|

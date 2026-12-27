@@ -12,7 +12,7 @@ It's a hobby project. The file format (v4) may still change in incompatible ways
 * File names are encrypted too, and padded so their length doesn't show.
 * Vault metadata (rows such as a title) can be encrypted or plaintext. All metadata is authenticated with HMAC-SHA256.
 * Any change to a file's name, size, mtime or contents is detected.
-* **Removed, reordered or swapped files are detected** by `verify`, even though writers only have the public key. So is replacing the whole vault with another one: every vault is **sealed** with the owner's key when it's created (see [the chain head](#the-chain-head)).
+* **Removed, reordered or swapped files are detected** by `verify`, even though writers only have the public key. So is replacing the whole vault with another one: every vault's chain starts at a **seal** only the owner's private key can compute (see [the seal](#the-seal)).
 * No limit on the number of files. Files are streamed in 1 MB chunks, so large files don't need to fit in memory.
 * **Crash-safe appends:** a save interrupted at any point (crash, `kill -9`, power cut) never leaves a vault that can't be opened.
 * **Safe for concurrent use:** processes and threads adding to the same vault wait for each other, with an optional timeout.
@@ -174,7 +174,6 @@ RubyVault::Archive.open("photos.rvault", rsa_pem: private_key) do |vault|
   report.summary            # => "1 of 214 files damaged (offsets 7688)"
   report.damaged            # => [[file, #<RubyVault::IntegrityError: Contents at offset 7688 failed authentication>]]
   report.chain              # => :intact, :tampered or :unverifiable
-  report.sealed             # => true - the chain was checked against the owner's seal
   report.uncommitted_bytes  # => 0 - leftovers from an interrupted save, not damage
 
   vault.verify!             # same, but raises Tampered if the chain is broken,
@@ -185,13 +184,11 @@ end
 
 The chain result is one of:
 
-* `:intact`: every saved file is still there, in its original order. For a sealed vault, this also means the vault was created with your private key.
-* `:tampered`: a saved file was removed, moved or replaced (or the chain head was changed). `ok?` is false and `tampered?` is true.
+* `:intact`: every saved file is still there, in its original order, and the vault was created with your private key.
+* `:tampered`: a saved file was removed, moved or replaced, the chain head was changed, or the vault wasn't created with your private key. `ok?` is false and `tampered?` is true.
 * `:unverifiable`: some file's padlocked key can't be read, so the check can't get past it (`report.chain_break` is that file). The other files are still readable, but it can't be confirmed that nothing was removed. An accident and an attack look the same here.
 
 Damaged *contents* don't affect the chain: the key is still readable, so the check still works.
-
-`vault.sealed?` (readable with either key) tells whether the vault is sealed. Every vault RubyVault creates is. An **unsealed** vault, with an intact chain, still proves that no saved file was removed, but not who made the vault, so `report.summary` adds "not sealed" and the CLI prints a warning. It still counts as `ok?`.
 
 The metadata needs no separate check: it's verified every time the vault is opened with the private key.
 
@@ -336,7 +333,7 @@ All integers are little-endian. The vault is a 2,048-byte header followed by fil
 |---|---|---|---|
 | 0 | 4 | signature | `0A 44 7B 22` |
 | 4 | 1 | format version | `4` |
-| 5 | 1 | flags | bit 0 (`0x01`) = sealed; bits 1–7 reserved, `0`. Written only when the vault is created |
+| 5 | 1 | flags | reserved, `0`. Written only when the vault is created |
 | 6 | 512 | padlocked metadata key M | RSA-OAEP-SHA256 |
 | 518 | 2 | metadata length T | `S<` |
 | 520 | T | metadata rows | see below |
@@ -367,7 +364,7 @@ Encrypted keys and values use AES-256-CTR with a zero IV, as one continuous keys
 Every save wraps the chain head once per new block, using a key derived from that block's own K:
 
 ```
-H(0) = the seal (sealed vaults), or 16 zero bytes (unsealed)
+H(0) = the owner's seal, see below
 H(n) = AES-256(chain_key of block n, H(n-1))    # one block, raw AES (ECB, no padding)
 chain_key = HKDF-SHA256(K, info: "rubyvault v4 chain")
 ```
@@ -378,7 +375,7 @@ Removing the newest block would mean storing the previous head, `AES⁻¹(chain_
 
 ### The seal
 
-A sealed vault (flags bit 0) starts its chain at a value only the owner can compute:
+Every vault starts its chain at a value only the owner can compute:
 
 ```
 vault_id = SHA-256(header bytes 6–517)             # the padlocked metadata key: random, unique per vault
@@ -386,9 +383,9 @@ seal_key = HKDF-SHA256(d, info: "rubyvault v4 seal")  # d: the RSA private expon
 H(0)     = HMAC-SHA256(seal_key, vault_id)[0, 16]
 ```
 
-So nothing extra is stored, and the seal is the same however the private key file is stored. Someone without the private key who builds a new chain, on a new vault or on this vault's header, can only guess H(0), and `verify` reports the chain as tampered. The flag itself is covered by the metadata tag, so it can't be cleared either. An empty sealed vault's head is the seal itself, so anyone holding a copy of the empty vault can add their own files to that copy and hand it back. That's the [older-copy limit](#security-model), not a way around the seal.
+So nothing extra is stored, and the seal is the same however the private key file is stored. Someone without the private key who builds a new chain, on a new vault or on this vault's header, can only guess H(0), and `verify` reports the chain as tampered. An empty vault's head is the seal itself, so anyone holding a copy of the empty vault can add their own files to that copy and hand it back. That's the [older-copy limit](#security-model), not a way around the seal.
 
-Creating a vault needs the private key, so every vault RubyVault creates is sealed.
+Creating a vault needs the private key, so the seal can always be computed when a vault is created. There are no unsealed vaults: a vault whose chain doesn't unwrap to your seal, whoever made it, is reported as tampered.
 
 ### File block
 
